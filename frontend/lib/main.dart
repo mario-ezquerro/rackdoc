@@ -177,10 +177,71 @@ class _RackDocShellState extends State<RackDocShell> {
   );
 
   bool _isAuthenticated = false;
+  String? _backendVersion;
   final TextEditingController _gateUserCtrl = TextEditingController(text: 'admin');
   final TextEditingController _gatePassCtrl = TextEditingController();
   String? _gateAuthError;
   bool _gateAuthenticating = false;
+
+  String get _versionBadgeText {
+    final apiVer = (_backendVersion ?? '').trim();
+    if (apiVer.isEmpty || apiVer == kRackDocVersion) {
+      return 'v$kRackDocVersion';
+    }
+    return 'UI v$kRackDocVersion • API v$apiVer';
+  }
+
+  String get _versionTooltip {
+    final apiVer = (_backendVersion ?? '').trim();
+    if (apiVer.isEmpty) {
+      return 'RackDoc8 DCIM — Frontend v$kRackDocVersion';
+    }
+    return 'RackDoc8 DCIM — Frontend v$kRackDocVersion • Backend v$apiVer';
+  }
+
+  Widget _buildVersionBadge() {
+    return Tooltip(
+      message: _versionTooltip,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: AppPalette.blue50,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: AppPalette.blue300),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.verified_outlined,
+              size: 13,
+              color: AppPalette.blue700,
+            ),
+            const SizedBox(width: 4),
+            Text(
+              _versionBadgeText,
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+                color: AppPalette.blue900,
+                letterSpacing: 0.2,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _loadBackendVersion() async {
+    try {
+      final health = await _api.getHealth();
+      final ver = (health['version'] ?? '').toString().trim();
+      if (mounted && ver.isNotEmpty) {
+        setState(() => _backendVersion = ver);
+      }
+    } catch (_) {}
+  }
 
   // Estado del buscador y organizador de Sistemas Monitorizados en el Dashboard
   final TextEditingController _dashSearchCtrl = TextEditingController();
@@ -210,6 +271,7 @@ class _RackDocShellState extends State<RackDocShell> {
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_handleGlobalHardwareKey);
+    _loadBackendVersion();
     // Sin sesión no se pide nada al backend: toda la API exige un JWT y las
     // llamadas solo devolverían 401. Los datos se cargan tras el login.
     // El frontend consulta periódicamente al backend el estado de Heartbeat
@@ -981,19 +1043,29 @@ class _RackDocShellState extends State<RackDocShell> {
                     ),
                   ),
                   const SizedBox(width: 12),
-                  const Expanded(
+                  Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
-                          'RackDoc8 DCIM',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w900,
-                            color: AppPalette.slate900,
-                          ),
+                        Row(
+                          children: [
+                            const Flexible(
+                              child: Text(
+                                'RackDoc8 DCIM',
+                                style: TextStyle(
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w900,
+                                  color: AppPalette.slate900,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            _buildVersionBadge(),
+                          ],
                         ),
-                        Text(
+                        const SizedBox(height: 2),
+                        const Text(
                           'Acceso Seguro — Autenticación Local (.env) / Active Directory',
                           style: TextStyle(
                             fontSize: 11.5,
@@ -1173,11 +1245,11 @@ class _RackDocShellState extends State<RackDocShell> {
                         ),
                       ),
                       const SizedBox(width: 10),
-                      const Expanded(
+                      Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
+                            const Text(
                               'RackDoc8 DCIM',
                               style: TextStyle(
                                 fontSize: 13,
@@ -1185,11 +1257,17 @@ class _RackDocShellState extends State<RackDocShell> {
                                 color: AppPalette.slate900,
                               ),
                             ),
-                            Text(
-                              'PBX Datacenter',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: AppPalette.slate500,
+                            Tooltip(
+                              message: _versionTooltip,
+                              child: Text(
+                                'PBX Datacenter • $_versionBadgeText',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppPalette.slate500,
+                                ),
                               ),
                             ),
                           ],

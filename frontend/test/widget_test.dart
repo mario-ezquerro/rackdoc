@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rackdoc_frontend/core/api_client.dart';
 import 'package:rackdoc_frontend/features/ai_agent/widgets/mermaid_visual_viewer.dart';
 import 'package:rackdoc_frontend/main.dart';
 import 'package:rackdoc_frontend/models/datacenter_models.dart';
@@ -13,6 +14,7 @@ void main() {
 
         expect(find.byType(SelectionArea), findsOneWidget);
         expect(find.text('RackDoc8 DCIM'), findsOneWidget);
+        expect(find.text('v$kRackDocVersion'), findsOneWidget);
         expect(find.text('Usuario (Username)'), findsOneWidget);
         expect(find.text('Contraseña (Password)'), findsOneWidget);
       },

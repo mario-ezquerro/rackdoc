@@ -305,20 +305,28 @@ extension _RackDocDashboardOverviewExt on _RackDocShellState {
         children: [
           Row(
             children: [
-              const Expanded(
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'Dashboard: Hierro del Rack (U42→U1), Patch Panels (Bocas 1-24) & Excel',
-                      style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w800,
-                        color: AppPalette.slate900,
-                      ),
+                    Wrap(
+                      spacing: 10,
+                      runSpacing: 6,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        const Text(
+                          'Dashboard: Hierro del Rack (U42→U1), Patch Panels (Bocas 1-24) & Excel',
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w800,
+                            color: AppPalette.slate900,
+                          ),
+                        ),
+                        _buildVersionBadge(),
+                      ],
                     ),
-                    SizedBox(height: 4),
-                    Text(
+                    const SizedBox(height: 4),
+                    const Text(
                       'Diferenciación línea por línea entre "Hierro" (Switches, Routers, Servidores, SAN/NAS, SAI, PDU) y Patch Panels boca a boca (ocupada o libre, qué aparato está conectado y qué IP tiene).',
                       style: TextStyle(fontSize: 13, color: AppPalette.slate500),
                     ),

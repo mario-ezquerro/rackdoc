@@ -11,6 +11,7 @@ from ..database import get_db
 from ..monitoring_settings import _build_global_monitoring_summary, _execute_background_monitoring_pass, _save_monitoring_settings, despertar_monitorizacion
 from ..schemas import MonitoringSettingsUpdate
 from ..uploads_store import UPLOADS_DIR, _TRANSPARENT_1X1_PNG
+from ..version import APP_VERSION
 from ..routers._common import api_router, public_router
 
 @public_router.get(
@@ -36,7 +37,12 @@ def get_uploaded_plan_file(filename: str):
     description="Devuelve el estado operativo del servicio backend y versión de la API.",
 )
 def health_check():
-    return {"status": "ok", "service": "rackdoc-backend", "api_version": "v1"}
+    return {
+        "status": "ok",
+        "service": "rackdoc-backend",
+        "api_version": "v1",
+        "version": APP_VERSION,
+    }
 
 
 @api_router.get(

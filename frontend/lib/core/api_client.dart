@@ -2,6 +2,12 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import '../models/datacenter_models.dart';
 
+/// Versión compilada del frontend RackDoc (inyectable en build con `--dart-define=APP_VERSION=x.y.z`).
+const String kRackDocVersion = String.fromEnvironment(
+  'APP_VERSION',
+  defaultValue: '1.5.2',
+);
+
 /// Error de autenticación/autorización devuelto por la API (401 / 403).
 /// La UI lo distingue de un error de red para poder volver a la pantalla de login.
 class RackDocAuthException implements Exception {
@@ -54,6 +60,19 @@ class RackDocApiClient {
   String getSwaggerDocsUrl() => '$rootOrigin/docs';
   String getRedocUrl() => '$rootOrigin/redoc';
   String getOpenApiSpecUrl() => '$rootOrigin/openapi.json';
+
+  /// Consulta el endpoint público `/health` para obtener la versión viva del backend.
+  Future<Map<String, dynamic>> getHealth() async {
+    final resp = await http.get(
+      _url('/health'),
+      headers: const {'Accept': 'application/json'},
+    );
+    if (resp.statusCode >= 200 && resp.statusCode < 300) {
+      final decoded = jsonDecode(utf8.decode(resp.bodyBytes));
+      if (decoded is Map<String, dynamic>) return decoded;
+    }
+    return const {};
+  }
 
   Map<String, String> get _headers => {
         'Content-Type': 'application/json; charset=UTF-8',
