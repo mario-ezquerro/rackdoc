@@ -80,7 +80,7 @@ extension _CmdbInventoryTabExt on _CmdbViewState {
       if (targetSubnetId != null) {
         _selectedIpamSubnetId = targetSubnetId;
       }
-      _activeTab = 'subnets_ipam';
+      _setActiveTab('subnets_ipam');
     });
   }
 
@@ -2249,7 +2249,7 @@ extension _CmdbInventoryTabExt on _CmdbViewState {
       borderRadius: BorderRadius.circular(8),
       onTap: () {
         _verifyIpCtrl.text = addr;
-        _rebuildState(() => _activeTab = 'verifier');
+        _rebuildState(() => _setActiveTab('verifier'));
         _runManualVerification(customIp: addr);
       },
       child: Tooltip(
@@ -2594,7 +2594,7 @@ extension _CmdbInventoryTabExt on _CmdbViewState {
                           ),
                           onPressed: () {
                             _verifyIpCtrl.text = addr;
-                            _rebuildState(() => _activeTab = 'verifier');
+                            _rebuildState(() => _setActiveTab('verifier'));
                             _runManualVerification(customIp: addr);
                           },
                         ),

@@ -16,6 +16,9 @@ part 'tabs/cmdb_hypervisor_and_dialogs.dart';
 class CmdbView extends StatefulWidget {
   final RackDocApiClient api;
   final bool canEdit;
+  final String initialTab;
+  final ValueChanged<String>? onTabChanged;
+  final bool showInternalTabBar;
   final void Function(int rackId, int? deviceId)? onNavigateToRackDevice;
   final void Function(int? locationId, int floorId, int floorDeviceId)?
       onNavigateToFloorDevice;
@@ -27,6 +30,9 @@ class CmdbView extends StatefulWidget {
     super.key,
     required this.api,
     required this.canEdit,
+    this.initialTab = 'inventory',
+    this.onTabChanged,
+    this.showInternalTabBar = true,
     this.onNavigateToRackDevice,
     this.onNavigateToFloorDevice,
     this.onNavigateToStackNode,
@@ -49,6 +55,11 @@ class _CmdbViewState extends State<CmdbView> {
   // Sub-pestaña activa dentro del módulo CMDB:
   // 'inventory' | 'verifier' | 'subnets_ipam' | 'hypervisor_tree'
   String _activeTab = 'inventory';
+
+  void _setActiveTab(String tab) {
+    _activeTab = tab;
+    widget.onTabChanged?.call(tab);
+  }
 
   // Filtros y Ordenación de '1. Inventario CMDB & Multi-IP' (Vista estilo Excel)
   final TextEditingController _searchCtrl = TextEditingController();
@@ -113,7 +124,17 @@ class _CmdbViewState extends State<CmdbView> {
   @override
   void initState() {
     super.initState();
+    _activeTab = widget.initialTab;
     _loadOverview();
+  }
+
+  @override
+  void didUpdateWidget(covariant CmdbView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialTab != oldWidget.initialTab &&
+        widget.initialTab != _activeTab) {
+      setState(() => _activeTab = widget.initialTab);
+    }
   }
 
   @override
@@ -703,7 +724,7 @@ class _CmdbViewState extends State<CmdbView> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _buildTopBannerAndKpis(summary),
-          _buildNavigationTabs(),
+          if (widget.showInternalTabBar) _buildNavigationTabs(),
           Expanded(
             child: _buildActiveTabBody(),
           ),
@@ -864,7 +885,7 @@ class _CmdbViewState extends State<CmdbView> {
               const SizedBox(width: 8),
               OutlinedButton.icon(
                 onPressed: () {
-                  setState(() => _activeTab = 'verifier');
+                  setState(() => _setActiveTab('verifier'));
                 },
                 style: OutlinedButton.styleFrom(
                   foregroundColor: AppPalette.sky700,
@@ -950,6 +971,18 @@ class _CmdbViewState extends State<CmdbView> {
                     '${summary['total_ip_addresses'] ?? 0} IPs en ${summary['total_subnets'] ?? 0} VLANs',
                 color: AppPalette.green700,
               ),
+              if (!widget.showInternalTabBar)
+                _buildKpiChip(
+                  icon: Icons.subdirectory_arrow_right_rounded,
+                  label: 'Sección activa',
+                  value: switch (_activeTab) {
+                    'verifier' => 'Comprobar IPs / Escáner',
+                    'subnets_ipam' => 'Subredes y mapa IP',
+                    'hypervisor_tree' => 'Hosts y VMs',
+                    _ => 'Inventario CMDB',
+                  },
+                  color: AppPalette.indigo600,
+                ),
             ],
           ),
         ],

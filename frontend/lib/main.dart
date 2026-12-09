@@ -94,11 +94,67 @@ class _RackDocShellState extends State<RackDocShell> {
   int? _highlightedStackNodeId;
   int _sreInitialTabIndex = 0;
 
+  // Estado del menú desplegable lateral izquierdo para los dashboards con subsecciones
+  final Set<String> _expandedNavGroups = {};
+  int _networkHostsTabIndex = 0;
+  String _cmdbActiveTab = 'inventory';
+  int _aiAgentTabIndex = 0;
+
   void _openSreAlarms({int tabIndex = 0}) {
     setState(() {
       _sreInitialTabIndex = tabIndex;
+      _expandedNavGroups.add('sre_alarms');
       _activeNav = 'sre_alarms';
     });
+  }
+
+  void _toggleNavGroup(String navKey) {
+    setState(() {
+      if (_expandedNavGroups.contains(navKey)) {
+        _expandedNavGroups.remove(navKey);
+      } else {
+        _expandedNavGroups.add(navKey);
+      }
+    });
+  }
+
+  void _onTapExpandableModule(String navKey) {
+    if (_activeNav == navKey) {
+      _toggleNavGroup(navKey);
+      return;
+    }
+    setState(() {
+      _activeNav = navKey;
+      _expandedNavGroups.add(navKey);
+    });
+    if (navKey == 'dashboard') {
+      _refreshDataSilently();
+    }
+  }
+
+  void _selectNavSubItem(
+    String navKey, {
+    int? tabIndex,
+    String? tabKey,
+  }) {
+    setState(() {
+      _activeNav = navKey;
+      _expandedNavGroups.add(navKey);
+      if (navKey == 'network_hosts' && tabIndex != null) {
+        _networkHostsTabIndex = tabIndex;
+      } else if (navKey == 'dashboard' && tabKey != null) {
+        _dashMainSection = tabKey;
+      } else if (navKey == 'cmdb' && tabKey != null) {
+        _cmdbActiveTab = tabKey;
+      } else if (navKey == 'sre_alarms' && tabIndex != null) {
+        _sreInitialTabIndex = tabIndex;
+      } else if (navKey == 'ai_agent' && tabIndex != null) {
+        _aiAgentTabIndex = tabIndex;
+      }
+    });
+    if (navKey == 'dashboard') {
+      _refreshDataSilently();
+    }
   }
 
   // Estado de expansión del árbol jerárquico en la columna izquierda ("DATACENTERS & RACKS"):
@@ -1091,7 +1147,7 @@ class _RackDocShellState extends State<RackDocShell> {
               // BARRA LATERAL IZQUIERDA CON EL FLUJO JERÁRQUICO + ICONO RUEDA CONFIGURACIÓN (oculta en Modo Kiosco)
               if (!_isKioskMode)
                 Container(
-                  width: 245,
+                  width: 264,
                   decoration: const BoxDecoration(
                     color: Colors.white,
                     border: Border(right: BorderSide(color: AppPalette.slate200)),
@@ -1266,149 +1322,316 @@ class _RackDocShellState extends State<RackDocShell> {
                 ),
 
                 const Divider(height: 1),
-                const SizedBox(height: 6),
 
-                _SidebarItem(
-                  icon: Icons.location_on_outlined,
-                  label: 'Sedes y mapa',
-                  active: _activeNav == 'locations',
-                  onTap: () => setState(() => _activeNav = 'locations'),
-                ),
-                _SidebarItem(
-                  icon: Icons.apartment_rounded,
-                  label: 'Plantas',
-                  active: _activeNav == 'datacenter',
-                  onTap: () => setState(() => _activeNav = 'datacenter'),
-                ),
-                _SidebarItem(
-                  icon: Icons.developer_board_outlined,
-                  label: 'Racks',
-                  active: _activeNav == 'rack_editor',
-                  onTap: () => setState(() {
-                    _activeNav = 'rack_editor';
-                    _showRackElevationOverview = true;
-                  }),
-                ),
-                _SidebarItem(
-                  icon: Icons.account_tree_rounded,
-                  label: 'Red y monitorización',
-                  active: _activeNav == 'network_hosts',
-                  onTap: () => setState(() => _activeNav = 'network_hosts'),
-                ),
-                _SidebarItem(
-                  icon: Icons.dashboard_outlined,
-                  label: 'Informes',
-                  active: _activeNav == 'dashboard',
-                  onTap: () {
-                    setState(() => _activeNav = 'dashboard');
-                    _refreshDataSilently();
-                  },
-                ),
-                _SidebarItem(
-                  icon: Icons.hub_rounded,
-                  label: 'CMDB e IPAM',
-                  active: _activeNav == 'cmdb',
-                  onTap: () => setState(() => _activeNav = 'cmdb'),
-                ),
-                _SidebarItem(
-                  icon: Icons.verified_user_rounded,
-                  label: 'Certificados TLS',
-                  active: _activeNav == 'certscope',
-                  onTap: () => setState(() => _activeNav = 'certscope'),
-                ),
-                _SidebarItem(
-                  icon: Icons.notifications_active_rounded,
-                  label: 'Alarmas',
-                  active: _activeNav == 'sre_alarms',
-                  onTap: () => _openSreAlarms(tabIndex: 0),
-                ),
-                _SidebarItem(
-                  icon: Icons.auto_awesome_rounded,
-                  label: 'Agente IA (RO)',
-                  active: _activeNav == 'ai_agent',
-                  onTap: () => setState(() => _activeNav = 'ai_agent'),
-                ),
-                _SidebarItem(
-                  icon: Icons.settings_rounded,
-                  label: 'Administración',
-                  active: _activeNav == 'admin',
-                  onTap: () => setState(() => _activeNav = 'admin'),
-                ),
-                if (_activeNav != 'admin')
-                  _SidebarItem(
-                    icon: Icons.tv_rounded,
-                    label: 'Modo Kiosco (Monitor)',
-                    active: _isKioskMode,
-                    onTap: () => _setKioskMode(true),
-                  ),
-
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 14, 12, 6),
-                  child: Row(
-                    children: [
-                      const Expanded(
-                        child: Text(
-                          'INFRAESTRUCTURA',
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                            color: AppPalette.slate400,
-                            letterSpacing: 0.6,
-                          ),
-                        ),
-                      ),
-                      Tooltip(
-                        message: 'Desplegar todo el árbol (Datacenters, Pisos y Racks)',
-                        child: InkWell(
-                          onTap: () {
-                            setState(() {
-                              for (final l in _locations) {
-                                _expandedLocationIds.add(l.id);
-                                for (final f in l.floors) {
-                                  _expandedFloorIds.add(f.id);
-                                }
-                              }
-                            });
-                          },
-                          borderRadius: BorderRadius.circular(4),
-                          child: const Padding(
-                            padding: EdgeInsets.all(2),
-                            child: Icon(
-                              Icons.unfold_more_rounded,
-                              size: 14,
-                              color: AppPalette.slate500,
-                            ),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 2),
-                      Tooltip(
-                        message: 'Plegar todo el árbol',
-                        child: InkWell(
-                          onTap: () {
-                            setState(() {
-                              _expandedLocationIds.clear();
-                              _expandedFloorIds.clear();
-                            });
-                          },
-                          borderRadius: BorderRadius.circular(4),
-                          child: const Padding(
-                            padding: EdgeInsets.all(2),
-                            child: Icon(
-                              Icons.unfold_less_rounded,
-                              size: 14,
-                              color: AppPalette.slate500,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
                 Expanded(
                   child: ListView(
-                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    padding: const EdgeInsets.only(top: 6, bottom: 8),
                     children: [
+                      _SidebarItem(
+                        icon: Icons.location_on_outlined,
+                        label: 'Sedes y mapa',
+                        active: _activeNav == 'locations',
+                        onTap: () => setState(() => _activeNav = 'locations'),
+                      ),
+                      _SidebarItem(
+                        icon: Icons.apartment_rounded,
+                        label: 'Plantas',
+                        active: _activeNav == 'datacenter',
+                        onTap: () => setState(() => _activeNav = 'datacenter'),
+                      ),
+                      _SidebarItem(
+                        icon: Icons.developer_board_outlined,
+                        label: 'Racks',
+                        active: _activeNav == 'rack_editor',
+                        onTap: () => setState(() {
+                          _activeNav = 'rack_editor';
+                          _showRackElevationOverview = true;
+                        }),
+                      ),
+                      SidebarExpandableGroup(
+                        icon: Icons.account_tree_rounded,
+                        label: 'Red y monitorización',
+                        active: _activeNav == 'network_hosts',
+                        expanded: _expandedNavGroups.contains('network_hosts'),
+                        activeSubId: '$_networkHostsTabIndex',
+                        children: const [
+                          SidebarSubItemData(
+                            id: '0',
+                            icon: Icons.layers_rounded,
+                            label: 'Stacks 2D y negocio',
+                          ),
+                          SidebarSubItemData(
+                            id: '1',
+                            icon: Icons.schema_rounded,
+                            label: 'Topología de capas',
+                          ),
+                          SidebarSubItemData(
+                            id: '2',
+                            icon: Icons.monitor_heart_rounded,
+                            label: 'Nagios y Heartbeats',
+                          ),
+                          SidebarSubItemData(
+                            id: '3',
+                            icon: Icons.settings_ethernet_rounded,
+                            label: 'Switches SNMP y conectores',
+                          ),
+                          SidebarSubItemData(
+                            id: '4',
+                            icon: Icons.multiline_chart_rounded,
+                            label: 'Gráficas Prometheus',
+                          ),
+                          SidebarSubItemData(
+                            id: '5',
+                            icon: Icons.rocket_launch_rounded,
+                            label: 'Aprovisionamiento Ansible',
+                          ),
+                        ],
+                        onToggleExpand: () => _toggleNavGroup('network_hosts'),
+                        onTapHeader: () => _onTapExpandableModule('network_hosts'),
+                        onSelectSubItem: (id) => _selectNavSubItem(
+                          'network_hosts',
+                          tabIndex: int.tryParse(id) ?? 0,
+                        ),
+                      ),
+                      SidebarExpandableGroup(
+                        icon: Icons.dashboard_outlined,
+                        label: 'Informes',
+                        active: _activeNav == 'dashboard',
+                        expanded: _expandedNavGroups.contains('dashboard'),
+                        activeSubId: _dashMainSection,
+                        children: const [
+                          SidebarSubItemData(
+                            id: 'all_sections',
+                            icon: Icons.view_agenda_outlined,
+                            label: 'Resumen completo',
+                          ),
+                          SidebarSubItemData(
+                            id: 'hierro_lines',
+                            icon: Icons.dns_rounded,
+                            label: 'Hierro y líneas Rack',
+                          ),
+                          SidebarSubItemData(
+                            id: 'patch_panels',
+                            icon: Icons.settings_input_component_rounded,
+                            label: 'Patch Panels (Bocas 1-24)',
+                          ),
+                          SidebarSubItemData(
+                            id: 'heartbeat',
+                            icon: Icons.monitor_heart_outlined,
+                            label: 'Sistemas Heartbeat',
+                          ),
+                        ],
+                        onToggleExpand: () => _toggleNavGroup('dashboard'),
+                        onTapHeader: () => _onTapExpandableModule('dashboard'),
+                        onSelectSubItem: (id) => _selectNavSubItem(
+                          'dashboard',
+                          tabKey: id,
+                        ),
+                      ),
+                      SidebarExpandableGroup(
+                        icon: Icons.hub_rounded,
+                        label: 'CMDB e IPAM',
+                        active: _activeNav == 'cmdb',
+                        expanded: _expandedNavGroups.contains('cmdb'),
+                        activeSubId: _cmdbActiveTab,
+                        children: const [
+                          SidebarSubItemData(
+                            id: 'inventory',
+                            icon: Icons.view_list_rounded,
+                            label: 'Inventario CMDB',
+                          ),
+                          SidebarSubItemData(
+                            id: 'verifier',
+                            icon: Icons.radar_rounded,
+                            label: 'Comprobar IPs / Escáner',
+                          ),
+                          SidebarSubItemData(
+                            id: 'subnets_ipam',
+                            icon: Icons.grid_on_rounded,
+                            label: 'Subredes y mapa IP',
+                          ),
+                          SidebarSubItemData(
+                            id: 'hypervisor_tree',
+                            icon: Icons.account_tree_outlined,
+                            label: 'Hosts y VMs',
+                          ),
+                        ],
+                        onToggleExpand: () => _toggleNavGroup('cmdb'),
+                        onTapHeader: () => _onTapExpandableModule('cmdb'),
+                        onSelectSubItem: (id) => _selectNavSubItem(
+                          'cmdb',
+                          tabKey: id,
+                        ),
+                      ),
+                      _SidebarItem(
+                        icon: Icons.verified_user_rounded,
+                        label: 'Certificados TLS',
+                        active: _activeNav == 'certscope',
+                        onTap: () => setState(() => _activeNav = 'certscope'),
+                      ),
+                      SidebarExpandableGroup(
+                        icon: Icons.notifications_active_rounded,
+                        label: 'Alarmas',
+                        active: _activeNav == 'sre_alarms',
+                        expanded: _expandedNavGroups.contains('sre_alarms'),
+                        activeSubId: '$_sreInitialTabIndex',
+                        children: const [
+                          SidebarSubItemData(
+                            id: '0',
+                            icon: Icons.crisis_alert_rounded,
+                            label: 'Estado y alarmas en vivo',
+                          ),
+                          SidebarSubItemData(
+                            id: '1',
+                            icon: Icons.notifications_active_rounded,
+                            label: 'Avisos, AD y mantenimiento',
+                          ),
+                          SidebarSubItemData(
+                            id: '2',
+                            icon: Icons.speed_rounded,
+                            label: 'Objetivos SLO / SLI',
+                          ),
+                          SidebarSubItemData(
+                            id: '3',
+                            icon: Icons.menu_book_rounded,
+                            label: 'Ansible, API y docs',
+                          ),
+                        ],
+                        onToggleExpand: () => _toggleNavGroup('sre_alarms'),
+                        onTapHeader: () => _onTapExpandableModule('sre_alarms'),
+                        onSelectSubItem: (id) => _selectNavSubItem(
+                          'sre_alarms',
+                          tabIndex: int.tryParse(id) ?? 0,
+                        ),
+                      ),
+                      SidebarExpandableGroup(
+                        icon: Icons.auto_awesome_rounded,
+                        label: 'Agente IA (RO)',
+                        active: _activeNav == 'ai_agent',
+                        expanded: _expandedNavGroups.contains('ai_agent'),
+                        activeSubId: '$_aiAgentTabIndex',
+                        children: const [
+                          SidebarSubItemData(
+                            id: '0',
+                            icon: Icons.menu_book_rounded,
+                            label: 'Autodocumentación',
+                          ),
+                          SidebarSubItemData(
+                            id: '1',
+                            icon: Icons.hub_outlined,
+                            label: 'Esquemas de Red 2D (IA)',
+                          ),
+                          SidebarSubItemData(
+                            id: '2',
+                            icon: Icons.shield_outlined,
+                            label: 'SPOFs, SRE y FinOps',
+                          ),
+                          SidebarSubItemData(
+                            id: '3',
+                            icon: Icons.forum_outlined,
+                            label: 'Copiloto Solo-Lectura',
+                          ),
+                          SidebarSubItemData(
+                            id: '4',
+                            icon: Icons.fact_check_outlined,
+                            label: 'Borradores CMDB',
+                          ),
+                          SidebarSubItemData(
+                            id: '5',
+                            icon: Icons.radar_rounded,
+                            label: 'Descubrimiento Pasivo RO',
+                          ),
+                        ],
+                        onToggleExpand: () => _toggleNavGroup('ai_agent'),
+                        onTapHeader: () => _onTapExpandableModule('ai_agent'),
+                        onSelectSubItem: (id) => _selectNavSubItem(
+                          'ai_agent',
+                          tabIndex: int.tryParse(id) ?? 0,
+                        ),
+                      ),
+                      _SidebarItem(
+                        icon: Icons.settings_rounded,
+                        label: 'Administración',
+                        active: _activeNav == 'admin',
+                        onTap: () => setState(() => _activeNav = 'admin'),
+                      ),
+                      if (_activeNav != 'admin')
+                        _SidebarItem(
+                          icon: Icons.tv_rounded,
+                          label: 'Modo Kiosco (Monitor)',
+                          active: _isKioskMode,
+                          onTap: () => _setKioskMode(true),
+                        ),
+
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 14, 12, 6),
+                        child: Row(
+                          children: [
+                            const Expanded(
+                              child: Text(
+                                'INFRAESTRUCTURA',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w700,
+                                  color: AppPalette.slate400,
+                                  letterSpacing: 0.6,
+                                ),
+                              ),
+                            ),
+                            Tooltip(
+                              message:
+                                  'Desplegar todo el árbol (Datacenters, Pisos y Racks)',
+                              child: InkWell(
+                                onTap: () {
+                                  setState(() {
+                                    for (final l in _locations) {
+                                      _expandedLocationIds.add(l.id);
+                                      for (final f in l.floors) {
+                                        _expandedFloorIds.add(f.id);
+                                      }
+                                    }
+                                  });
+                                },
+                                borderRadius: BorderRadius.circular(4),
+                                child: const Padding(
+                                  padding: EdgeInsets.all(2),
+                                  child: Icon(
+                                    Icons.unfold_more_rounded,
+                                    size: 14,
+                                    color: AppPalette.slate500,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 2),
+                            Tooltip(
+                              message: 'Plegar todo el árbol',
+                              child: InkWell(
+                                onTap: () {
+                                  setState(() {
+                                    _expandedLocationIds.clear();
+                                    _expandedFloorIds.clear();
+                                  });
+                                },
+                                borderRadius: BorderRadius.circular(4),
+                                child: const Padding(
+                                  padding: EdgeInsets.all(2),
+                                  child: Icon(
+                                    Icons.unfold_less_rounded,
+                                    size: 14,
+                                    color: AppPalette.slate500,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
                       for (final loc in _locations)
                         Builder(
                           builder: (_) {
@@ -1818,6 +2041,9 @@ class _RackDocShellState extends State<RackDocShell> {
                             );
                           },
                         ),
+                          ],
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -2128,6 +2354,13 @@ class _RackDocShellState extends State<RackDocShell> {
         key: const ValueKey('network_hosts_view'),
         api: _api,
         canEdit: _currentUser.canEdit,
+        initialTabIndex: _networkHostsTabIndex,
+        showInternalTabBar: _isKioskMode,
+        onTabChanged: (idx) {
+          if (_networkHostsTabIndex != idx) {
+            setState(() => _networkHostsTabIndex = idx);
+          }
+        },
         initialStackId: _highlightedStackId,
         initialStackNodeId: _highlightedStackNodeId,
         onOpenSreDocs: () => _openSreAlarms(tabIndex: 3),
@@ -2171,18 +2404,24 @@ class _RackDocShellState extends State<RackDocShell> {
           setState(() {
             if (stackId != null) _highlightedStackId = stackId;
             if (stackNodeId != null) _highlightedStackNodeId = stackNodeId;
+            _networkHostsTabIndex = 0;
+            _expandedNavGroups.add('network_hosts');
             _activeNav = 'network_hosts';
           });
         },
         onNavigateToDashboard: (rackId) {
           setState(() {
             if (rackId != null) _dashSelectedRackId = rackId;
+            _expandedNavGroups.add('dashboard');
             _activeNav = 'dashboard';
           });
           _refreshDataSilently();
         },
         onNavigateToCmdb: (_) {
-          setState(() => _activeNav = 'cmdb');
+          setState(() {
+            _expandedNavGroups.add('cmdb');
+            _activeNav = 'cmdb';
+          });
         },
         onNavigateToCertScope: (_) {
           setState(() => _activeNav = 'certscope');
@@ -2196,6 +2435,12 @@ class _RackDocShellState extends State<RackDocShell> {
         api: _api,
         canEdit: _currentUser.canEdit,
         initialTabIndex: _sreInitialTabIndex,
+        showInternalTabBar: _isKioskMode,
+        onTabChanged: (idx) {
+          if (_sreInitialTabIndex != idx) {
+            setState(() => _sreInitialTabIndex = idx);
+          }
+        },
         onNavigateToLocation: (locationId) {
           setState(() {
             if (locationId != null) {
@@ -2236,18 +2481,24 @@ class _RackDocShellState extends State<RackDocShell> {
           setState(() {
             if (stackId != null) _highlightedStackId = stackId;
             if (stackNodeId != null) _highlightedStackNodeId = stackNodeId;
+            _networkHostsTabIndex = 0;
+            _expandedNavGroups.add('network_hosts');
             _activeNav = 'network_hosts';
           });
         },
         onNavigateToDashboard: (rackId) {
           setState(() {
             if (rackId != null) _dashSelectedRackId = rackId;
+            _expandedNavGroups.add('dashboard');
             _activeNav = 'dashboard';
           });
           _refreshDataSilently();
         },
         onNavigateToCmdb: (_) {
-          setState(() => _activeNav = 'cmdb');
+          setState(() {
+            _expandedNavGroups.add('cmdb');
+            _activeNav = 'cmdb';
+          });
         },
         onNavigateToCertScope: (_) {
           setState(() => _activeNav = 'certscope');
@@ -2259,6 +2510,13 @@ class _RackDocShellState extends State<RackDocShell> {
       return CmdbView(
         api: _api,
         canEdit: _currentUser.canEdit,
+        initialTab: _cmdbActiveTab,
+        showInternalTabBar: _isKioskMode,
+        onTabChanged: (tab) {
+          if (_cmdbActiveTab != tab) {
+            setState(() => _cmdbActiveTab = tab);
+          }
+        },
         onNavigateToSreDocs: () => _openSreAlarms(tabIndex: 3),
         onNavigateToRackDevice: (rackId, deviceId) {
           _openRack(rackId, highlightDeviceId: deviceId);
@@ -2289,6 +2547,8 @@ class _RackDocShellState extends State<RackDocShell> {
           setState(() {
             _highlightedStackId = stackId;
             _highlightedStackNodeId = nodeId;
+            _networkHostsTabIndex = 0;
+            _expandedNavGroups.add('network_hosts');
             _activeNav = 'network_hosts';
           });
         },
@@ -2329,11 +2589,16 @@ class _RackDocShellState extends State<RackDocShell> {
           setState(() {
             _highlightedStackId = stackId;
             _highlightedStackNodeId = nodeId;
+            _networkHostsTabIndex = 0;
+            _expandedNavGroups.add('network_hosts');
             _activeNav = 'network_hosts';
           });
         },
         onNavigateToCmdb: () {
-          setState(() => _activeNav = 'cmdb');
+          setState(() {
+            _expandedNavGroups.add('cmdb');
+            _activeNav = 'cmdb';
+          });
         },
       );
     }
@@ -2345,6 +2610,13 @@ class _RackDocShellState extends State<RackDocShell> {
         canEdit: _currentUser.canEdit,
         canGenerateDocs: _currentUser.canConnectRemote,
         isAdmin: _currentUser.isAdmin,
+        initialTabIndex: _aiAgentTabIndex,
+        showInternalTabBar: _isKioskMode,
+        onTabChanged: (idx) {
+          if (_aiAgentTabIndex != idx) {
+            setState(() => _aiAgentTabIndex = idx);
+          }
+        },
         onOpenAdminAiSettings: () => setState(() => _activeNav = 'admin'),
         onNavigateToRack: (rackId, deviceId) =>
             _openRack(rackId, highlightDeviceId: deviceId),
@@ -2352,6 +2624,8 @@ class _RackDocShellState extends State<RackDocShell> {
           setState(() {
             _highlightedStackId = stackId;
             _highlightedStackNodeId = null;
+            _networkHostsTabIndex = 0;
+            _expandedNavGroups.add('network_hosts');
             _activeNav = 'network_hosts';
           });
         },

@@ -191,7 +191,7 @@ app = FastAPI(
     title="RackDoc DCIM API",
     summary="API RESTful OpenAPI 3.1.0 (v1) para Gestión Visual de Centros de Datos, Racks, Red & Host, Prometheus, CMDB y Automatización Ansible",
     description=(
-        "Especificación **OpenAPI 3.1.0** de **RackDoc DCIM (`v1.5.0`)**.\n\n"
+        "Especificación **OpenAPI 3.1.0** de **RackDoc DCIM (`v1.5.1`)**.\n\n"
         "- **Prefijo canónico versionado**: `/api/v1` (con soporte retrocompatible en `/api`).\n"
         "- **Motor Topológico v4 (Multi-Perspectiva)**: Vistas `Global`, `L2 Física`, `L3 Subredes`, `Workloads` y `Servicios/SRE`; layouts Jerárquico/Baricéntrico, Agrupado, Force-Directed, Anillo L2 (Tarjan) y Manual; colapso C4 por contenedor (`N1..N4`), Handle Picking anti-obstáculos (`ObstacleGrid` + Liang-Barsky), coloreado por velocidad L2 / *mismatch* y trazado salto-a-salto.\n"
         "- **Descubrimiento Pasivo RO y Conectores Nativos**: Walk SNMP `IF-MIB` + `LLDP-MIB` + `IP-MIB` + `BRIDGE-MIB` (`closest_ports`) + `TCP-MIB`, catálogo IT + OT/Industrial, y conectores RO nativos para `Proxmox VE`, `Docker Engine` y `UniFi Controller`.\n"
@@ -199,7 +199,7 @@ app = FastAPI(
         "- **Autenticación Local y Active Directory / LDAP**: JWT + bcrypt local y Bind LDAP/LDAPS real (`ldap3`) con Auto-Provisioning JIT y 4 roles RBAC.\n"
         "- **Documentación interactiva**: Swagger UI (`/docs` y `/api/v1/docs`) y ReDoc (`/redoc`)."
     ),
-    version="1.5.0",
+    version="1.5.1",
     openapi_tags=OPENAPI_TAGS_METADATA,
     contact={
         "name": "RackDoc DCIM Project",

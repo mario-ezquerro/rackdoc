@@ -34,7 +34,10 @@ class NetworkHostsView extends StatefulWidget {
   final RackDocApiClient api;
   final bool canEdit;
   final bool isSreAlarmsMode;
+  final int initialTabIndex;
   final int initialSreTabIndex;
+  final ValueChanged<int>? onTabChanged;
+  final bool showInternalTabBar;
   final int? initialStackId;
   final int? initialStackNodeId;
   final void Function(int? locationId)? onNavigateToLocation;
@@ -53,7 +56,10 @@ class NetworkHostsView extends StatefulWidget {
     required this.api,
     this.canEdit = true,
     this.isSreAlarmsMode = false,
+    this.initialTabIndex = 0,
     this.initialSreTabIndex = 0,
+    this.onTabChanged,
+    this.showInternalTabBar = true,
     this.initialStackId,
     this.initialStackNodeId,
     this.onNavigateToLocation,
@@ -196,7 +202,7 @@ class _NetworkHostsViewState extends State<NetworkHostsView>
     final tabLen = widget.isSreAlarmsMode ? 4 : 6;
     final initIdx = widget.isSreAlarmsMode
         ? widget.initialSreTabIndex.clamp(0, 3)
-        : 0;
+        : widget.initialTabIndex.clamp(0, 5);
     _tabController = TabController(
       length: tabLen,
       initialIndex: initIdx,
@@ -204,6 +210,7 @@ class _NetworkHostsViewState extends State<NetworkHostsView>
     );
     _tabController.addListener(() {
       if (!_tabController.indexIsChanging && mounted) {
+        widget.onTabChanged?.call(_tabController.index);
         if (!widget.isSreAlarmsMode &&
             _tabController.index == 4 &&
             _selectedHostId != null) {
@@ -229,6 +236,16 @@ class _NetworkHostsViewState extends State<NetworkHostsView>
       final target = widget.initialSreTabIndex.clamp(0, 3);
       if (_tabController.index != target) {
         _tabController.animateTo(target);
+      }
+    }
+    if (!widget.isSreAlarmsMode &&
+        widget.initialTabIndex != oldWidget.initialTabIndex) {
+      final target = widget.initialTabIndex.clamp(0, 5);
+      if (_tabController.index != target) {
+        _tabController.animateTo(target);
+        if (target == 4 && _selectedHostId != null) {
+          _loadHostTelemetry(_selectedHostId!);
+        }
       }
     }
     if (!widget.isSreAlarmsMode &&
@@ -603,10 +620,13 @@ class _NetworkHostsViewState extends State<NetworkHostsView>
     return Column(
       children: [
         _buildTopTacticalHeader(),
-        _buildSubNavigationTabBar(),
+        if (widget.showInternalTabBar) _buildSubNavigationTabBar(),
         Expanded(
           child: TabBarView(
             controller: _tabController,
+            physics: widget.showInternalTabBar
+                ? null
+                : const NeverScrollableScrollPhysics(),
             children: widget.isSreAlarmsMode
                 ? [
                     _buildSreDevicesAlarmStatusTab(),
@@ -678,12 +698,12 @@ class _NetworkHostsViewState extends State<NetworkHostsView>
                   ),
                 ),
                 const SizedBox(width: 12),
-                const Expanded(
+                Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Text(
+                      const Text(
                         '8. ALARMAS SRE — ESTADO EN VIVO, AVISOS, OBJETIVOS SLO/SLI & DOCUMENTACIÓN',
                         style: TextStyle(
                           fontSize: 14.5,
@@ -694,12 +714,19 @@ class _NetworkHostsViewState extends State<NetworkHostsView>
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
-                      SizedBox(height: 2),
+                      const SizedBox(height: 2),
                       Text(
-                        'Monitorización de Dispositivos en Alarma y Tiempo en Incidencia • Enrutamiento a Grupos AD/Usuarios y SMTP • SLO/Error Budgets • Automatización Ansible & API',
+                        widget.showInternalTabBar
+                            ? 'Monitorización de Dispositivos en Alarma y Tiempo en Incidencia • Enrutamiento a Grupos AD/Usuarios y SMTP • SLO/Error Budgets • Automatización Ansible & API'
+                            : 'Sección activa: ${const ['Estado y alarmas en vivo', 'Avisos, AD y mantenimiento', 'Objetivos SLO / SLI', 'Ansible, API y documentación'][_tabController.index.clamp(0, 3)]}',
                         style: TextStyle(
                           fontSize: 11,
-                          color: AppTheme.textSecondary,
+                          fontWeight: widget.showInternalTabBar
+                              ? FontWeight.w400
+                              : FontWeight.w700,
+                          color: widget.showInternalTabBar
+                              ? AppTheme.textSecondary
+                              : AppTheme.accentCyan,
                         ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -825,12 +852,12 @@ class _NetworkHostsViewState extends State<NetworkHostsView>
                 ),
               ),
               const SizedBox(width: 12),
-              const Expanded(
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(
+                    const Text(
                       '4. RED & HOST — TOPOLOGÍA LÓGICA, MONITORIZACIÓN & PROMETHEUS',
                       style: TextStyle(
                         fontSize: 14.5,
@@ -841,12 +868,19 @@ class _NetworkHostsViewState extends State<NetworkHostsView>
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    SizedBox(height: 2),
+                    const SizedBox(height: 2),
                     Text(
-                      'Coordinado en vivo con 3. Rack Editor, 6. CMDB y 8. Alarmas SRE • Comprobación SNMP de switches • Estados Nagios • Series Temporales Prometheus',
+                      widget.showInternalTabBar
+                          ? 'Coordinado en vivo con 3. Rack Editor, 6. CMDB y 8. Alarmas SRE • Comprobación SNMP de switches • Estados Nagios • Series Temporales Prometheus'
+                          : 'Sección activa: ${const ['Stacks 2D y lógica de negocio', 'Topología de capas', 'Nagios y Heartbeats', 'Switches SNMP y conectores', 'Gráficas Prometheus TSDB', 'Aprovisionamiento Ansible'][_tabController.index.clamp(0, 5)]}',
                       style: TextStyle(
                         fontSize: 11,
-                        color: AppTheme.textSecondary,
+                        fontWeight: widget.showInternalTabBar
+                            ? FontWeight.w400
+                            : FontWeight.w700,
+                        color: widget.showInternalTabBar
+                            ? AppTheme.textSecondary
+                            : AppTheme.accentCyan,
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,

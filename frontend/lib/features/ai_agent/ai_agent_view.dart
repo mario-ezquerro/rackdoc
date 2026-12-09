@@ -19,6 +19,9 @@ class AiAgentView extends StatefulWidget {
   final bool canEdit;
   final bool canGenerateDocs;
   final bool isAdmin;
+  final int initialTabIndex;
+  final ValueChanged<int>? onTabChanged;
+  final bool showInternalTabBar;
   final VoidCallback onOpenAdminAiSettings;
   final void Function(int rackId, int? deviceId)? onNavigateToRack;
   final void Function(int stackId)? onNavigateToTechStack;
@@ -29,6 +32,9 @@ class AiAgentView extends StatefulWidget {
     required this.canEdit,
     required this.canGenerateDocs,
     required this.isAdmin,
+    this.initialTabIndex = 0,
+    this.onTabChanged,
+    this.showInternalTabBar = true,
     required this.onOpenAdminAiSettings,
     this.onNavigateToRack,
     this.onNavigateToTechStack,
@@ -71,8 +77,29 @@ class _AiAgentViewState extends State<AiAgentView>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 6, vsync: this);
+    _tabController = TabController(
+      length: 6,
+      initialIndex: widget.initialTabIndex.clamp(0, 5),
+      vsync: this,
+    );
+    _tabController.addListener(() {
+      if (!_tabController.indexIsChanging && mounted) {
+        widget.onTabChanged?.call(_tabController.index);
+        setState(() {});
+      }
+    });
     _loadOverview();
+  }
+
+  @override
+  void didUpdateWidget(covariant AiAgentView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialTabIndex != oldWidget.initialTabIndex) {
+      final target = widget.initialTabIndex.clamp(0, 5);
+      if (_tabController.index != target) {
+        _tabController.animateTo(target);
+      }
+    }
   }
 
   @override
@@ -484,44 +511,59 @@ class _AiAgentViewState extends State<AiAgentView>
                     value: '$pendingSugCount',
                     color: AppPalette.amber600,
                   ),
+                  if (!widget.showInternalTabBar)
+                    _KpiPill(
+                      label: 'Sección activa',
+                      value: const [
+                        'Autodocumentación',
+                        'Esquemas de Red 2D (IA)',
+                        'SPOFs, SRE y FinOps',
+                        'Copiloto Solo-Lectura',
+                        'Borradores CMDB',
+                        'Descubrimiento Pasivo RO',
+                      ][_tabController.index.clamp(0, 5)],
+                      color: AppPalette.blue900,
+                    ),
                 ],
               ),
-              const SizedBox(height: 10),
-              TabBar(
-                controller: _tabController,
-                isScrollable: true,
-                labelColor: AppPalette.blue700,
-                unselectedLabelColor: AppPalette.slate600,
-                indicatorColor: AppPalette.blue600,
-                tabs: [
-                  const Tab(
-                    icon: Icon(Icons.menu_book_rounded, size: 17),
-                    text: '1. Autodocumentación & Runbooks',
-                  ),
-                  const Tab(
-                    icon: Icon(Icons.hub_outlined, size: 17),
-                    text: '2. Esquemas de Red 2D (IA)',
-                  ),
-                  Tab(
-                    icon: const Icon(Icons.shield_outlined, size: 17),
-                    text:
-                        '3. SPOFs, SRE & FinOps (${kpis['findings_total'] ?? 0})',
-                  ),
-                  const Tab(
-                    icon: Icon(Icons.forum_outlined, size: 17),
-                    text: '4. Copiloto Solo-Lectura',
-                  ),
-                  Tab(
-                    icon: const Icon(Icons.fact_check_outlined, size: 17),
-                    text: '5. Borradores CMDB ($pendingSugCount)',
-                  ),
-                  Tab(
-                    icon: const Icon(Icons.radar_rounded, size: 17),
-                    text:
-                        '6. Descubrimiento Pasivo RO (${((((_overview['passive_discovery'] ?? const {}) as Map)['snapshots'] ?? const []) as List).length})',
-                  ),
-                ],
-              ),
+              if (widget.showInternalTabBar) ...[
+                const SizedBox(height: 10),
+                TabBar(
+                  controller: _tabController,
+                  isScrollable: true,
+                  labelColor: AppPalette.blue700,
+                  unselectedLabelColor: AppPalette.slate600,
+                  indicatorColor: AppPalette.blue600,
+                  tabs: [
+                    const Tab(
+                      icon: Icon(Icons.menu_book_rounded, size: 17),
+                      text: '1. Autodocumentación & Runbooks',
+                    ),
+                    const Tab(
+                      icon: Icon(Icons.hub_outlined, size: 17),
+                      text: '2. Esquemas de Red 2D (IA)',
+                    ),
+                    Tab(
+                      icon: const Icon(Icons.shield_outlined, size: 17),
+                      text:
+                          '3. SPOFs, SRE & FinOps (${kpis['findings_total'] ?? 0})',
+                    ),
+                    const Tab(
+                      icon: Icon(Icons.forum_outlined, size: 17),
+                      text: '4. Copiloto Solo-Lectura',
+                    ),
+                    Tab(
+                      icon: const Icon(Icons.fact_check_outlined, size: 17),
+                      text: '5. Borradores CMDB ($pendingSugCount)',
+                    ),
+                    Tab(
+                      icon: const Icon(Icons.radar_rounded, size: 17),
+                      text:
+                          '6. Descubrimiento Pasivo RO (${((((_overview['passive_discovery'] ?? const {}) as Map)['snapshots'] ?? const []) as List).length})',
+                    ),
+                  ],
+                ),
+              ],
             ],
           ),
         ),
@@ -530,6 +572,9 @@ class _AiAgentViewState extends State<AiAgentView>
         Expanded(
           child: TabBarView(
             controller: _tabController,
+            physics: widget.showInternalTabBar
+                ? null
+                : const NeverScrollableScrollPhysics(),
             children: [
               _buildDocumenterTab(),
               AiNetworkSchemaTab(

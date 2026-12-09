@@ -349,7 +349,7 @@ extension _CmdbSubnetsIpamTabExt on _CmdbViewState {
                                 _verifyIpCtrl.text = cidr;
                                 _verifySelectedSubnetId =
                                     selectedSubnet['id'] as int?;
-                                _activeTab = 'verifier';
+                                _setActiveTab('verifier');
                               });
                               _runManualVerification(customIp: cidr);
                             },
@@ -368,7 +368,7 @@ extension _CmdbSubnetsIpamTabExt on _CmdbViewState {
                               _rebuildState(() {
                                 _verifySelectedSubnetId =
                                     selectedSubnet['id'] as int?;
-                                _activeTab = 'verifier';
+                                _setActiveTab('verifier');
                               });
                               _runManualVerification(onlySuggestFree: true);
                             },
@@ -1200,7 +1200,7 @@ extension _CmdbSubnetsIpamTabExt on _CmdbViewState {
               onPressed: () {
                 Navigator.pop(ctx);
                 _verifyIpCtrl.text = ipStr;
-                _rebuildState(() => _activeTab = 'verifier');
+                _rebuildState(() => _setActiveTab('verifier'));
                 _runManualVerification(customIp: ipStr);
               },
               icon: const Icon(Icons.radar_rounded, size: 16),
@@ -1226,7 +1226,7 @@ extension _CmdbSubnetsIpamTabExt on _CmdbViewState {
                   _searchCtrl.clear();
                   _highlightedAssetId = assetId;
                   _expandedAssetId = assetId;
-                  _activeTab = 'inventory';
+                  _setActiveTab('inventory');
                 });
               },
               style: FilledButton.styleFrom(

@@ -1,6 +1,6 @@
 # 🗄️ RackDoc8 — Visual Datacenter, 42U Rack Editor, CMDB Multi-IP, CertScope & SRE Telemetry (DCIM)
 
-**RackDoc8 (`v1.5.0`)** es una plataforma integral de gestión visual de centros de datos (**DCIM**), **CMDB Multi-IP con control anti-colisiones**, **Auditoría de Certificados X.509 (`CertScope`)**, **Motor Topológico v4 Multi-Perspectiva (L2 Física, L3 Subredes, Workloads y Servicios/SRE)**, **Centro de Operaciones y Alarmas SRE**, **Agente IA Analista y Autodocumentador Solo-Lectura (`Ollama Local` + `MCP`)** y **Telemetría Real (Heartbeat + Nagios + SNMP + Prometheus + OpenTelemetry)** desarrollada con **Flutter Web** (WasmGC `dart2wasm` + Canvas 2D interactivo estilo CAD + selección global de texto), **FastAPI (Python 3.12)**, **SQLAlchemy 2.0 + Alembic**, **SQLite WAL**, **Active Directory / LDAP (`ldap3`)**, **Prometheus TSDB**, **Ollama** y **Docker Compose**.
+**RackDoc8 (`v1.5.1`)** es una plataforma integral de gestión visual de centros de datos (**DCIM**), **CMDB Multi-IP con control anti-colisiones**, **Auditoría de Certificados X.509 (`CertScope`)**, **Motor Topológico v4 Multi-Perspectiva (L2 Física, L3 Subredes, Workloads y Servicios/SRE)**, **Centro de Operaciones y Alarmas SRE**, **Agente IA Analista y Autodocumentador Solo-Lectura (`Ollama Local` + `MCP`)** y **Telemetría Real (Heartbeat + Nagios + SNMP + Prometheus + OpenTelemetry)** desarrollada con **Flutter Web** (WasmGC `dart2wasm` + Canvas 2D interactivo estilo CAD + selección global de texto), **FastAPI (Python 3.12)**, **SQLAlchemy 2.0 + Alembic**, **SQLite WAL**, **Active Directory / LDAP (`ldap3`)**, **Prometheus TSDB**, **Ollama** y **Docker Compose**.
 
 Diseñada para operar sobre **infraestructura real**: las sondas de red, los chequeos de servicio, el descubrimiento pasivo solo-lectura (`SSH`/`WinRM` + `SNMP IF-MIB/LLDP-MIB/IP-MIB/BRIDGE-MIB/TCP-MIB`), los conectores RO (`Proxmox VE`, `Docker Engine`, `UniFi Controller`), la negociación TLS, la autenticación LDAP/AD, la exposición Prometheus y el inventario parten siempre de una medida o de un dato introducido, nunca de valores inventados.
 
@@ -10,7 +10,7 @@ Diseñada para operar sobre **infraestructura real**: las sondas de red, los che
 
 ## 🧭 Los 10 Módulos Principales de RackDoc8
 
-La barra lateral izquierda estructura el flujo completo de extremo a extremo en **10 módulos** más el conmutador unificado de **`Modo Kiosco (Monitor)`**, manteniendo **todos los textos e inspectores seleccionables y copiables (`Ctrl+C` / `Cmd+C`)** sin interferir con el arrastre en los lienzos 2D:
+La barra lateral izquierda estructura el flujo completo de extremo a extremo en **10 módulos** más el conmutador unificado de **`Modo Kiosco (Monitor)`**, mediante **navegación jerárquica unificada** (`SidebarExpandableGroup`): los **5 módulos con subsecciones** (*Red y monitorización*, *Informes*, *CMDB e IPAM*, *Alarmas* y *Agente IA (RO)*) muestran un **triángulo desplegable que gira 90° (`▶` → `▼`)** directamente en el menú lateral con scroll compartido junto al árbol `INFRAESTRUCTURA` (eliminando barras redundantes de subpestañas dentro de cada dashboard en modo normal y conservándolas únicamente en Modo Kiosco), manteniendo **todos los textos e inspectores seleccionables y copiables (`Ctrl+C` / `Cmd+C`)** sin interferir con el arrastre en los lienzos 2D:
 
 ### 1. 📍 `1. Locations (Mapa)` — Mapa Geográfico OpenStreetMap y Planos Personalizados
 - Visualización interactiva sobre **OpenStreetMap** sin necesidad de API Keys (*OSM Estándar*, *OSM Claro* y *Topográfico*) con buscador mundial de direcciones y coordenadas (**Nominatim**).
@@ -47,18 +47,20 @@ La barra lateral izquierda estructura el flujo completo de extremo a extremo en 
 
 ---
 
-### 4. 🕸️ `4. Red & Host` — Stack Tecnológico 2D, Topología Lógica, Nagios, SNMP y Prometheus
-Cabecera limpia y adaptativa a todo el ancho de ventana, organizada en **5 pestañas operativas**:
-1. **`1. Stack Tecnológico (Lógica de Negocio)`**:
+### 4. 🕸️ `4. Red & Host` — Stack Tecnológico 2D, Topología Lógica, Nagios, SNMP, Prometheus y Ansible
+Cabecera limpia y adaptativa a todo el ancho de ventana, organizada en **6 subsecciones desplegables desde el menú lateral**:
+1. **`1. Stacks 2D y negocio` (`Stack Tecnológico`)**:
    - Lienzo 2D estilo CAD para diseñar múltiples esquemas de servicio (ej. *Portal Ecommerce, ERP, Clúster K8s*), dibujar **zonas delimitadoras**, arrastrar **nodos vinculados a activos CMDB**, trazar **flechas de flujo** y abrir la **ventana técnica flotante** con gráficas Prometheus y acceso SSH.
-2. **`2. Topología Lógica & Capas`**:
+2. **`2. Topología de capas`**:
    - Mapa automático en 5 capas (`Core/Firewall`, `Switches`, `Hipervisores`, `VMs/Contenedores`, `BBDD/Middleware`) y gestión de enlaces lógicos.
-3. **`3. Hosts, Servicios & Estados (Nagios)`**:
+3. **`3. Nagios y Heartbeats`**:
    - Máquina de estados estilo **Nagios Core (`OK`, `WARNING`, `CRITICAL`, `UNKNOWN` en modo `SOFT`/`HARD`)** sobre 6 transportes reales (`ICMP`, `TCP`, `UDP`, `SSH`, `HTTP/HTTPS` con validación SSL y `SNMP` ASN.1/BER v1/v2c/v3).
-4. **`4. Switches SNMP & Conectores`**:
-   - Comprobación SNMP real al puerto `161/UDP` (`sysDescr`) y registro de conectores hacia exporters Prometheus. *(Nota: el inventario automático de bocas `IF-MIB`/`LLDP-MIB` no está implementado; ver abajo).*
-5. **`5. Telemetría Prometheus & Agentes (OpenTelemetry / Exporters)`**:
+4. **`4. Switches SNMP y conectores`**:
+   - Comprobación SNMP real al puerto `161/UDP` (`sysDescr`) y conectores RO (`Proxmox VE`, `Docker Engine`, `UniFi Controller`, exporters Prometheus).
+5. **`5. Gráficas Prometheus`**:
    - Integración directa con **`rackdoc-prometheus` (`:9090`)**, descubrimiento dinámico `File SD` (`targets_dynamic.json`), receptor HTTP **OpenTelemetry (`POST /api/v1/otel/v1/metrics`)** y guías descargables en Markdown para instalar agentes en Linux/Windows.
+6. **`6. Aprovisionamiento Ansible`**:
+   - Generación y ejecución de playbooks Ansible, credenciales de aprovisionamiento y alta asistida de hosts/agentes (`Linux` / `Windows` / `OTel`).
 
 ---
 

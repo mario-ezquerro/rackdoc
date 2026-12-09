@@ -509,46 +509,86 @@ extension _RackDocDashboardOverviewExt on _RackDocShellState {
                     ),
                   ],
                 ),
-                SegmentedButton<String>(
-                  segments: [
-                    const ButtonSegment(
-                      value: 'all_sections',
-                      icon: Icon(Icons.view_agenda_outlined, size: 16),
-                      label: Text('Todo', style: TextStyle(fontSize: 11.5)),
-                    ),
-                    ButtonSegment(
-                      value: 'hierro_lines',
-                      icon: const Icon(Icons.dns_rounded, size: 16),
-                      label: Text(
-                        '1. Hierro & Líneas Rack (${allRackLines.length})',
-                        style: const TextStyle(fontSize: 11.5),
+                if (_isKioskMode)
+                  SegmentedButton<String>(
+                    segments: [
+                      const ButtonSegment(
+                        value: 'all_sections',
+                        icon: Icon(Icons.view_agenda_outlined, size: 16),
+                        label: Text('Todo', style: TextStyle(fontSize: 11.5)),
                       ),
-                    ),
-                    ButtonSegment(
-                      value: 'patch_panels',
-                      icon: const Icon(
-                        Icons.settings_input_component_rounded,
-                        size: 16,
+                      ButtonSegment(
+                        value: 'hierro_lines',
+                        icon: const Icon(Icons.dns_rounded, size: 16),
+                        label: Text(
+                          '1. Hierro & Líneas Rack (${allRackLines.length})',
+                          style: const TextStyle(fontSize: 11.5),
+                        ),
                       ),
-                      label: Text(
-                        '2. Patch Panels Bocas 1-24 (${allPatchPanels.length})',
-                        style: const TextStyle(fontSize: 11.5),
+                      ButtonSegment(
+                        value: 'patch_panels',
+                        icon: const Icon(
+                          Icons.settings_input_component_rounded,
+                          size: 16,
+                        ),
+                        label: Text(
+                          '2. Patch Panels Bocas 1-24 (${allPatchPanels.length})',
+                          style: const TextStyle(fontSize: 11.5),
+                        ),
                       ),
-                    ),
-                    ButtonSegment(
-                      value: 'heartbeat',
-                      icon: const Icon(Icons.monitor_heart_outlined, size: 16),
-                      label: Text(
-                        '3. Heartbeat ($totalMonitored)',
-                        style: const TextStyle(fontSize: 11.5),
+                      ButtonSegment(
+                        value: 'heartbeat',
+                        icon: const Icon(Icons.monitor_heart_outlined, size: 16),
+                        label: Text(
+                          '3. Heartbeat ($totalMonitored)',
+                          style: const TextStyle(fontSize: 11.5),
+                        ),
                       ),
+                    ],
+                    selected: {_dashMainSection},
+                    onSelectionChanged: (s) {
+                      _rebuildState(() => _dashMainSection = s.first);
+                    },
+                  )
+                else
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
                     ),
-                  ],
-                  selected: {_dashMainSection},
-                  onSelectionChanged: (s) {
-                    _rebuildState(() => _dashMainSection = s.first);
-                  },
-                ),
+                    decoration: BoxDecoration(
+                      color: AppPalette.blue50,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: AppPalette.blue300),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.subdirectory_arrow_right_rounded,
+                          size: 15,
+                          color: AppPalette.blue700,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          switch (_dashMainSection) {
+                            'hierro_lines' =>
+                              'Sección: Hierro y líneas Rack (${allRackLines.length})',
+                            'patch_panels' =>
+                              'Sección: Patch Panels Bocas 1-24 (${allPatchPanels.length})',
+                            'heartbeat' =>
+                              'Sección: Sistemas Heartbeat ($totalMonitored)',
+                            _ => 'Sección: Resumen completo',
+                          },
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: AppPalette.blue900,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 SizedBox(
                   width: 260,
                   child: TextField(
@@ -1322,6 +1362,7 @@ extension _RackDocDashboardOverviewExt on _RackDocShellState {
                         onPressed: () {
                           _rebuildState(() {
                             _dashMainSection = 'patch_panels';
+                            _expandedNavGroups.add('dashboard');
                             _dashSelectedPatchPanelId = devId;
                           });
                         },

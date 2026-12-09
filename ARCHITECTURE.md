@@ -1,4 +1,4 @@
-# RackDoc8 (`v1.5.0`) — Arquitectura Técnica y Diseño Modular
+# RackDoc8 (`v1.5.1`) — Arquitectura Técnica y Diseño Modular
 
 **RackDoc8** es una plataforma unificada de **DCIM visual**, **CMDB Multi-IP**, **Motor Topológico v4 Multi-Perspectiva (L2/L3/Workloads/Servicios)**, **Auditoría SSL/TLS (`CertScope`)**, **Monitorización Multiprotocolo (`Nagios + SNMP + Prometheus + OpenTelemetry`)**, **Gestión de Alarmas SRE** y **Agente IA Analista y Autodocumentador Solo-Lectura (`Ollama Local + MCP`)**, orquestada en 4 contenedores Docker ligeros.
 
@@ -102,3 +102,8 @@ Para evitar archivos monolíticos manteniendo cohesión de estado y `0` avisos e
 | **8. Alarmas SRE** | `features/sre_alarms/sre_alarms_view.dart` | `network_hosts/sre_alarms/sre_alarms_live_tab.dart`, `sre_alerts_routing_and_slo_tabs.dart`, `sre_ansible_and_ai_docs_tab.dart` |
 | **9. Administración** | `features/admin/admin_view.dart` | Usuarios locales, servidores AD/LDAP, roles RBAC y tarjeta `ai_agent/widgets/ai_engine_admin_card.dart` |
 | **10. Agente IA (RO)** | `features/ai_agent/ai_agent_view.dart` | Autodocumentación Markdown/Mermaid, Motor Topológico v4 (`ai_network_schema_tab.dart`), Descubrimiento Pasivo RO, Snapshots/Drift, `PublicTopologyShareView` y `backend/mcp_server/rackdoc_mcp.py` |
+
+### 3.3. Navegación Jerárquica Unificada en Barra Lateral
+- Implementada mediante `SidebarExpandableGroup` y `SidebarSubItemData` en [`features/shell/shell_widgets.dart`](frontend/lib/features/shell/shell_widgets.dart) y orquestada en `RackDocShell` ([`lib/main.dart`](frontend/lib/main.dart)) dentro de un único `ListView` vertical que unifica módulos y árbol `INFRAESTRUCTURA`.
+- Los 5 módulos multi-sección (`Red y monitorización`, `Informes`, `CMDB e IPAM`, `Alarmas` y `Agente IA (RO)`) despliegan sus submenús con un triángulo animado (`AnimatedRotation` de `0.0` a `0.25` vueltas / `90°`), sincronizándose bidireccionalmente (`onTabChanged` / `_setActiveTab`) con saltos programáticos internos y ocultando las barras de subpestañas redundantes (`showInternalTabBar: _isKioskMode`) fuera del Modo Kiosco.
+- Cobertura de regresión UI garantizada mediante prueba de widget dedicada en [`frontend/test/widget_test.dart`](frontend/test/widget_test.dart).

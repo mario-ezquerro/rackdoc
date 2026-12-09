@@ -17,6 +17,69 @@ void main() {
         expect(find.text('Contraseña (Password)'), findsOneWidget);
       },
     );
+
+    testWidgets(
+      'SidebarExpandableGroup rotates triangle and dispatches subitem selection',
+      (WidgetTester tester) async {
+        bool expanded = false;
+        String activeSub = '0';
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 264,
+                child: StatefulBuilder(
+                  builder: (context, setState) {
+                    return SidebarExpandableGroup(
+                      icon: Icons.account_tree_rounded,
+                      label: 'Red y monitorización',
+                      active: true,
+                      expanded: expanded,
+                      activeSubId: activeSub,
+                      children: const [
+                        SidebarSubItemData(
+                          id: '0',
+                          icon: Icons.layers_rounded,
+                          label: 'Stacks 2D y negocio',
+                        ),
+                        SidebarSubItemData(
+                          id: '1',
+                          icon: Icons.schema_rounded,
+                          label: 'Topología de capas',
+                        ),
+                      ],
+                      onToggleExpand: () =>
+                          setState(() => expanded = !expanded),
+                      onTapHeader: () => setState(() => expanded = !expanded),
+                      onSelectSubItem: (id) =>
+                          setState(() => activeSub = id),
+                    );
+                  },
+                ),
+              ),
+            ),
+          ),
+        );
+
+        AnimatedRotation rotation = tester.widget(find.byType(AnimatedRotation));
+        expect(rotation.turns, 0.0);
+        expect(find.text('Stacks 2D y negocio'), findsNothing);
+        expect(find.text('Topología de capas'), findsNothing);
+
+        await tester.tap(find.byIcon(Icons.play_arrow_rounded));
+        await tester.pumpAndSettle();
+
+        rotation = tester.widget(find.byType(AnimatedRotation));
+        expect(rotation.turns, 0.25);
+        expect(find.text('Stacks 2D y negocio'), findsOneWidget);
+        expect(find.text('Topología de capas'), findsOneWidget);
+
+        await tester.tap(find.text('Topología de capas'));
+        await tester.pumpAndSettle();
+        expect(activeSub, '1');
+      },
+    );
   });
 
   group('Domain models & RBAC matrix tests', () {

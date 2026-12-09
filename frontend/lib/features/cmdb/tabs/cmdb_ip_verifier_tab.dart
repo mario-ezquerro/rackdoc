@@ -1145,7 +1145,7 @@ extension _CmdbIpVerifierTabExt on _CmdbViewState {
                     onPressed: () {
                       final aid = owners.first['asset_id'] as int?;
                       _rebuildState(() {
-                        _activeTab = 'inventory';
+                        _setActiveTab('inventory');
                         if (aid != null) {
                           _highlightedAssetId = aid;
                           _expandedAssetId = aid;

@@ -17,6 +17,8 @@ class SreAlarmsView extends StatelessWidget {
   final RackDocApiClient api;
   final bool canEdit;
   final int initialTabIndex;
+  final ValueChanged<int>? onTabChanged;
+  final bool showInternalTabBar;
   final void Function(int? locationId)? onNavigateToLocation;
   final void Function(int? locationId, int? floorId, int? floorDeviceId)?
       onNavigateToFloorDevice;
@@ -32,6 +34,8 @@ class SreAlarmsView extends StatelessWidget {
     required this.api,
     this.canEdit = true,
     this.initialTabIndex = 0,
+    this.onTabChanged,
+    this.showInternalTabBar = true,
     this.onNavigateToLocation,
     this.onNavigateToFloorDevice,
     this.onNavigateToRackDevice,
@@ -48,6 +52,8 @@ class SreAlarmsView extends StatelessWidget {
       canEdit: canEdit,
       isSreAlarmsMode: true,
       initialSreTabIndex: initialTabIndex,
+      onTabChanged: onTabChanged,
+      showInternalTabBar: showInternalTabBar,
       onNavigateToLocation: onNavigateToLocation,
       onNavigateToFloorDevice: onNavigateToFloorDevice,
       onNavigateToRackDevice: onNavigateToRackDevice,
