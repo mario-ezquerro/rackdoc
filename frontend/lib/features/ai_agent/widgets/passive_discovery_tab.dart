@@ -580,6 +580,19 @@ class _PassiveDiscoveryTabState extends State<PassiveDiscoveryTab> {
                           ((s['inferred_dependencies'] ?? const []) as List)
                               .map((e) => Map<String, dynamic>.from(e as Map))
                               .toList();
+                      final snmpArpFdb = (s['snmp_arp_fdb'] is Map)
+                          ? Map<String, dynamic>.from(s['snmp_arp_fdb'] as Map)
+                          : const <String, dynamic>{};
+                      final arpCount =
+                          ((snmpArpFdb['arp_entries'] ?? const []) as List)
+                              .length;
+                      final fdbCount =
+                          ((snmpArpFdb['fdb_entries'] ?? const []) as List)
+                              .length;
+                      final tcpListenCount =
+                          ((snmpArpFdb['tcp_listening_ports'] ?? const [])
+                                  as List)
+                              .length;
                       final runningEv =
                           ((s['running_services'] ?? const []) as List)
                               .map((e) => e.toString())
@@ -750,6 +763,44 @@ class _PassiveDiscoveryTabState extends State<PassiveDiscoveryTab> {
                                     ),
                                   );
                                 }).toList(),
+                              ),
+                            ],
+                            if (arpCount > 0 ||
+                                fdbCount > 0 ||
+                                tcpListenCount > 0) ...[
+                              const SizedBox(height: 8),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                children: [
+                                  if (arpCount > 0)
+                                    Chip(
+                                      visualDensity: VisualDensity.compact,
+                                      backgroundColor: AppPalette.sky50,
+                                      label: Text(
+                                        'ARP IP-MIB: $arpCount',
+                                        style: const TextStyle(fontSize: 11),
+                                      ),
+                                    ),
+                                  if (fdbCount > 0)
+                                    Chip(
+                                      visualDensity: VisualDensity.compact,
+                                      backgroundColor: AppPalette.slate100,
+                                      label: Text(
+                                        'MAC FDB: $fdbCount',
+                                        style: const TextStyle(fontSize: 11),
+                                      ),
+                                    ),
+                                  if (tcpListenCount > 0)
+                                    Chip(
+                                      visualDensity: VisualDensity.compact,
+                                      backgroundColor: AppPalette.green50,
+                                      label: Text(
+                                        'TCP Listen SNMP: $tcpListenCount',
+                                        style: const TextStyle(fontSize: 11),
+                                      ),
+                                    ),
+                                ],
                               ),
                             ],
                             if (listenPorts.isNotEmpty) ...[

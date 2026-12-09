@@ -10,6 +10,8 @@ import '../../models/datacenter_models.dart';
 import '../../shared/widgets/cmdb_asset_explorer_dialog.dart';
 import '../../shared/widgets/diagram_exporter.dart';
 import '../../shared/widgets/provisioning_workspace_view.dart';
+import '../../shared/widgets/topology_graph_canvas.dart';
+import '../../shared/widgets/topology_graph_engine.dart';
 
 part 'sre_alarms/sre_alarms_live_tab.dart';
 part 'sre_alarms/sre_alerts_routing_and_slo_tabs.dart';
@@ -116,11 +118,25 @@ class _NetworkHostsViewState extends State<NetworkHostsView>
 
   // Estado del Dashboard de Stacks Tecnológicos estilo Datacenter Floor 2D
   final GlobalKey _stackCanvasKey = GlobalKey();
+  final TransformationController _stackTransformCtrl = TransformationController();
   final Map<int, Offset> _stackNodePositions = {};
   final Map<int, Size> _stackNodeSizes = {};
+  final Set<int> _stackManualNodeIds = {};
   List<Map<String, dynamic>> _stackBoxes = [];
   int? _selectedStackNodeId;
   String? _selectedBoxId;
+  bool _stackCompactMode = false;
+  int? _pendingStackShiftSourceId;
+  Size _stackLastViewportSize = Size.zero;
+
+  // Estado del Grafo Interactivo en Pestaña 2 (Topología Lógica)
+  String _logicalViewMode = 'graph'; // 'graph' | 'cards'
+  TopologyLayoutMode _logicalLayoutMode = TopologyLayoutMode.hierarchical;
+  TopologyDensityMode _logicalDensityMode = TopologyDensityMode.compactIcons;
+  double _logicalSpacing = 150.0;
+  int _logicalLayoutRevision = 0;
+  String? _selectedLogicalEdgeId;
+  final Map<String, Offset> _logicalManualPositions = {};
 
   // Seguimiento 1:1 exacto con el ratón (coordenadas globales) para Nodos, Cajas y Ventana Flotante
   Offset? _nodeDragStartGlobal;
@@ -239,6 +255,7 @@ class _NetworkHostsViewState extends State<NetworkHostsView>
   @override
   void dispose() {
     _tabController.dispose();
+    _stackTransformCtrl.dispose();
     super.dispose();
   }
 

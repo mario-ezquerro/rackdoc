@@ -124,3 +124,205 @@ def test_automation_webhooks_prometheus_metrics_and_ai_context(
     ai_resp = client.get("/api/v1/automation/ai-context", headers=automation_headers)
     assert ai_resp.status_code == 200
     assert "ANSIBLE-WEB-01" in ai_resp.text
+
+
+def test_tech_stack_batch_layout_endpoint(
+    client: TestClient,
+    admin_headers: Dict[str, str],
+) -> None:
+    """Verifica `PUT /api/v1/network-hosts/tech-stacks/{stack_id}/layout` en lote."""
+    # Crear 2 activos y un TechStack con 2 nodos
+    asset_ids = []
+    for code in ("STK-BATCH-A", "STK-BATCH-B"):
+        a_resp = client.post(
+            "/api/v1/cmdb/assets",
+            headers=admin_headers,
+            json={
+                "code": code,
+                "name": f"Nodo {code}",
+                "asset_class": "virtual_machine",
+                "environment": "production",
+                "criticality": "medium",
+            },
+        )
+        assert a_resp.status_code == 200, a_resp.text
+        created = next(a for a in a_resp.json()["assets"] if a["code"] == code)
+        asset_ids.append(created["id"])
+
+    st_resp = client.post(
+        "/api/v1/network-hosts/tech-stacks",
+        headers=admin_headers,
+        json={"code": "STACK-BATCH-TEST", "name": "Stack Batch Test"},
+    )
+    assert st_resp.status_code == 200, st_resp.text
+    stack = next(s for s in st_resp.json()["tech_stacks"] if s["code"] == "STACK-BATCH-TEST")
+    stack_id = stack["id"]
+
+    for idx, aid in enumerate(asset_ids):
+        n_resp = client.post(
+            "/api/v1/network-hosts/tech-stacks/nodes",
+            headers=admin_headers,
+            json={
+                "stack_id": stack_id,
+                "asset_id": aid,
+                "role_layer": "services_apps",
+                "custom_label": f"Node {idx}",
+                "pos_x": 0.1,
+                "pos_y": 0.1,
+            },
+        )
+        assert n_resp.status_code == 200, n_resp.text
+
+    ov = client.get("/api/v1/network-hosts/overview", headers=admin_headers).json()
+    stack_now = next(s for s in ov["tech_stacks"] if s["id"] == stack_id)
+    node_ids = [n["id"] for n in stack_now["nodes"]]
+    assert len(node_ids) == 2
+
+    batch_resp = client.put(
+        f"/api/v1/network-hosts/tech-stacks/{stack_id}/layout",
+        headers=admin_headers,
+        json={
+            "positions": [
+                {"node_id": node_ids[0], "pos_x": 0.25, "pos_y": 0.35},
+                {"node_id": node_ids[1], "pos_x": 0.65, "pos_y": 0.72},
+            ],
+            "canvas_boxes": [
+                {
+                    "id": "z1",
+                    "title": "Zona Auto",
+                    "pos_x": 0.05,
+                    "pos_y": 0.05,
+                    "width_rel": 0.8,
+                    "height_rel": 0.8,
+                    "color_hex": "#2563EB",
+                }
+            ],
+            "map_scale": 1.15,
+        },
+    )
+    assert batch_resp.status_code == 200, batch_resp.text
+    updated_stack = next(s for s in batch_resp.json()["tech_stacks"] if s["id"] == stack_id)
+    pos_by_id = {n["id"]: (n["pos_x"], n["pos_y"]) for n in updated_stack["nodes"]}
+    assert pos_by_id[node_ids[0]] == (0.25, 0.35)
+    assert pos_by_id[node_ids[1]] == (0.65, 0.72)
+    assert updated_stack["map_scale"] == 1.15
+    assert len(updated_stack["canvas_boxes"]) == 1
+
+
+def test_native_ro_connectors_proxmox_docker_unifi_sync(
+    client: TestClient,
+    admin_headers: Dict[str, str],
+    monkeypatch,
+) -> None:
+    """Verifica sincronización RO de Proxmox VE, Docker Engine y UniFi Controller con HTTP mock."""
+    from app.services import infra_connectors_service
+
+    class _FakeResp:
+        def __init__(self, payload, status_code=200):
+            self._payload = payload
+            self.status_code = status_code
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise RuntimeError(f"HTTP {self.status_code}")
+
+        def json(self):
+            return self._payload
+
+    class _FakeHttpxClient:
+        def __init__(self, *args, **kwargs):
+            self.cookies = {}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def post(self, url, **kwargs):
+            return _FakeResp({"data": {"ticket": "PVE-TICKET"}})
+
+        def get(self, url, **kwargs):
+            if "/api2/json/cluster/resources" in url:
+                return _FakeResp(
+                    {
+                        "data": [
+                            {"type": "node", "node": "pve01", "status": "online"},
+                            {"type": "qemu", "vmid": 101, "name": "vm-pve-app", "node": "pve01", "status": "running"},
+                            {"type": "lxc", "vmid": 102, "name": "ct-pve-db", "node": "pve01", "status": "running"},
+                        ]
+                    }
+                )
+            if "/containers/json" in url:
+                return _FakeResp(
+                    [
+                        {
+                            "Id": "abcdef1234567890",
+                            "Names": ["/rackdoc-prometheus"],
+                            "Image": "prom/prometheus:latest",
+                            "State": "running",
+                            "Ports": [{"PublicPort": 9090, "PrivatePort": 9090, "Type": "tcp"}],
+                        }
+                    ]
+                )
+            if "/stat/device" in url:
+                return _FakeResp(
+                    {
+                        "data": [
+                            {
+                                "name": "USW-Pro-24",
+                                "mac": "74:83:c2:01:02:03",
+                                "ip": "10.30.1.10",
+                                "model": "USW24",
+                                "port_table": [{"port_idx": 1, "name": "Port 1", "speed": 10000, "up": True}],
+                            }
+                        ]
+                    }
+                )
+            if "/stat/sta" in url:
+                return _FakeResp(
+                    {
+                        "data": [
+                            {
+                                "mac": "aa:bb:cc:44:55:66",
+                                "ip": "10.30.1.88",
+                                "sw_mac": "74:83:c2:01:02:03",
+                                "sw_port": 1,
+                            }
+                        ]
+                    }
+                )
+            return _FakeResp({}, status_code=404)
+
+    monkeypatch.setattr(infra_connectors_service.httpx, "Client", _FakeHttpxClient)
+
+    for ctype, port, host, expected_min in [
+        ("proxmox_ve", 8006, "10.30.1.20", 2),
+        ("docker_engine", 2375, "10.30.1.21", 1),
+        ("unifi_controller", 8443, "10.30.1.10", 2),
+    ]:
+        c_resp = client.post(
+            "/api/v1/network-hosts/connectors",
+            headers=admin_headers,
+            json={
+                "name": f"Mock {ctype}",
+                "connector_type": ctype,
+                "endpoint_host": host,
+                "endpoint_port": port,
+                "auth_username_or_community": "root@pam!ro" if ctype == "proxmox_ve" else "admin",
+                "auth_secret": "token-secret",
+            },
+        )
+        assert c_resp.status_code == 200, c_resp.text
+        conn_id = next(c["id"] for c in c_resp.json()["connectors"] if c["name"] == f"Mock {ctype}")
+
+        sync_resp = client.post(
+            f"/api/v1/network-hosts/connectors/{conn_id}/sync",
+            headers=admin_headers,
+        )
+        assert sync_resp.status_code == 200, sync_resp.text
+        synced = next(c for c in sync_resp.json()["connectors"] if c["id"] == conn_id)
+        assert synced["last_sync_status"] == "ok"
+        assert synced["discovered_items_count"] >= expected_min
+
+

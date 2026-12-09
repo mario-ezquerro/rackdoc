@@ -74,6 +74,17 @@ OID_LLDP_REM_PORT_ID = "1.0.8802.1.1.2.1.4.1.1.7"
 OID_LLDP_REM_SYS_NAME = "1.0.8802.1.1.2.1.4.1.1.9"
 OID_LLDP_REM_MAN_ADDR = "1.0.8802.1.1.2.1.4.2.1.4"
 
+# IP-MIB (Tablas ARP / Neighbour Discovery)
+OID_IP_NET_TO_MEDIA_PHYS = "1.3.6.1.2.1.4.22.1.2"
+OID_IP_NET_TO_PHYSICAL_PHYS = "1.3.6.1.2.1.4.35.1.4"
+
+# BRIDGE-MIB (Tabla FDB MAC -> Puerto físico)
+OID_DOT1D_BASE_PORT_IFINDEX = "1.3.6.1.2.1.17.1.4.1.2"
+OID_DOT1D_TP_FDB_PORT = "1.3.6.1.2.1.17.4.3.1.2"
+
+# TCP-MIB (Sockets TCP en escucha)
+OID_TCP_CONN_STATE = "1.3.6.1.2.1.6.13.1.1"
+
 
 def build_snmp_getnext_packet(
     community: str,
@@ -259,6 +270,45 @@ def snmp_walk_subtree(
     return results
 
 
+def _safe_snmp_walk(
+    target_host: str,
+    port: int,
+    community: str,
+    root_oid: str,
+    version_str: str = "v2c",
+    timeout_sec: float = 2.0,
+    max_rows: int = 128,
+) -> List[Tuple[str, Any]]:
+    """Envuelve `snmp_walk_subtree` ignorando timeouts/errores en MIBs opcionales."""
+    try:
+        return snmp_walk_subtree(
+            target_host=target_host,
+            port=port,
+            community=community,
+            root_oid=root_oid,
+            version_str=version_str,
+            timeout_sec=timeout_sec,
+            max_rows=max_rows,
+        )
+    except Exception:
+        return []
+
+
+def _normalize_mac_value(raw_val: Any) -> str:
+    """Normaliza una dirección MAC (texto `:`, `-`, Cisco `.` o 6 bytes) a `AA:BB:CC:DD:EE:FF`."""
+    if raw_val is None:
+        return ""
+    s = str(raw_val).strip()
+    if not s:
+        return ""
+    if len(s) == 6 and ":" not in s and "-" not in s and "." not in s:
+        return ":".join(f"{ord(ch):02X}" for ch in s)
+    hex_only = "".join(ch for ch in s if ch in "0123456789abcdefABCDEF")
+    if len(hex_only) == 12:
+        return ":".join(hex_only[i : i + 2].upper() for i in range(0, 12, 2))
+    return ""
+
+
 # ==============================================================================
 # 2. RESOLUCIÓN DE DEPENDENCIAS CONTRA LA CMDB
 # ==============================================================================
@@ -285,6 +335,181 @@ def _build_cmdb_lookup_maps(db: Session) -> Tuple[Dict[str, CmdbAsset], Dict[str
                 if "." in c_clean:
                     by_name.setdefault(c_clean.split(".")[0], a)
     return by_ip, by_name
+
+
+def _build_cmdb_mac_lookup(db: Session) -> Dict[str, CmdbAsset]:
+    """Devuelve `asset_by_mac_upper` (`AA:BB:CC:DD:EE:FF`) desde CMDB IPAM y snapshots previos."""
+    assets = (
+        db.query(CmdbAsset)
+        .options(joinedload(CmdbAsset.ip_addresses))
+        .filter(CmdbAsset.lifecycle_status != "decommissioned")
+        .all()
+    )
+    by_mac: Dict[str, CmdbAsset] = {}
+    asset_by_id = {a.id: a for a in assets}
+    for a in assets:
+        for ip_row in a.ip_addresses:
+            norm = _normalize_mac_value(ip_row.mac_address)
+            if norm and norm != "00:00:00:00:00:00":
+                by_mac[norm] = a
+    # Enriquecer con MACs detectadas por huella de red en snapshots previos
+    fp_snaps = (
+        db.query(AiPassiveDiscoverySnapshot)
+        .filter(
+            AiPassiveDiscoverySnapshot.collector_type == "network_fingerprint_ro",
+            AiPassiveDiscoverySnapshot.asset_id.isnot(None),
+        )
+        .order_by(AiPassiveDiscoverySnapshot.id.desc())
+        .limit(120)
+        .all()
+    )
+    for rs in fp_snaps:
+        ast = asset_by_id.get(rs.asset_id)
+        if not ast:
+            continue
+        for entry in (rs.web_vhosts_or_dbs or []):
+            if isinstance(entry, dict):
+                norm = _normalize_mac_value(entry.get("mac_address"))
+                if norm and norm not in by_mac and norm != "00:00:00:00:00:00":
+                    by_mac[norm] = ast
+    return by_mac
+
+
+def resolve_closest_fdb_ports(
+    port_macs: Dict[Tuple[int, str], set],
+    lldp_trunk_ports: Optional[set] = None,
+) -> Dict[str, Tuple[int, str]]:
+    """
+    Algoritmo `closest_ports` multi-switch inspirado en Scanopy (`fdb.rs`):
+    si una misma MAC se observa en un puerto trunk con 40 MACs en el Core y en un
+    puerto de acceso con 1 MAC en un Switch de Acceso, asigna la conexión únicamente
+    al puerto con menor cardinalidad de MACs aprendidas (descartando primero trunks LLDP
+    si existen puertos de acceso no-trunk).
+    """
+    trunks = lldp_trunk_ports or set()
+    mac_sightings: Dict[str, List[Tuple[int, int, Tuple[int, str]]]] = {}
+
+    for port_key, macs in port_macs.items():
+        if not macs:
+            continue
+        card = len(macs)
+        is_trunk = 1 if port_key in trunks else 0
+        for raw_mac in macs:
+            norm = _normalize_mac_value(raw_mac)
+            if not norm or norm == "00:00:00:00:00:00":
+                continue
+            mac_sightings.setdefault(norm, []).append((is_trunk, card, port_key))
+
+    closest: Dict[str, Tuple[int, str]] = {}
+    for mac, candidates in mac_sightings.items():
+        candidates.sort(key=lambda item: (item[0], item[1], item[2][0], item[2][1]))
+        best_trunk, best_card, best_port = candidates[0]
+        # Si hay empate exacto entre dos puertos distintos con el mismo mínimo, solo aceptar
+        # cuando la cardinalidad es de puerto de acceso (<= 2 MACs); evita ambigüedades en uplinks.
+        ties = [c for c in candidates if c[0] == best_trunk and c[1] == best_card]
+        if len(ties) == 1 or (best_trunk == 0 and best_card <= 2):
+            closest[mac] = best_port
+    return closest
+
+
+def reconcile_global_fdb_topology(db: Session) -> List[Dict[str, Any]]:
+    """
+    Cruza las tablas `snmp_arp_fdb` de los últimos snapshots de todos los switches/APs
+    para deducir enlaces `fdb_closest_port` verificados sin duplicar rutas sobre trunks.
+    """
+    snaps = (
+        db.query(AiPassiveDiscoverySnapshot)
+        .filter(
+            AiPassiveDiscoverySnapshot.status == "completed",
+            AiPassiveDiscoverySnapshot.collector_type.in_(["snmp_if_lldp_ro", "unifi_ro"]),
+            AiPassiveDiscoverySnapshot.asset_id.isnot(None),
+        )
+        .order_by(AiPassiveDiscoverySnapshot.id.desc())
+        .limit(120)
+        .all()
+    )
+    latest_by_asset: Dict[int, AiPassiveDiscoverySnapshot] = {}
+    for s in snaps:
+        if s.asset_id and int(s.asset_id) not in latest_by_asset:
+            latest_by_asset[int(s.asset_id)] = s
+
+    if not latest_by_asset:
+        return []
+
+    by_mac = _build_cmdb_mac_lookup(db)
+    by_ip, _ = _build_cmdb_lookup_maps(db)
+    port_macs: Dict[Tuple[int, str], set] = {}
+    lldp_trunks: set = set()
+    port_speed: Dict[Tuple[int, str], int] = {}
+    mac_to_ip: Dict[str, str] = {}
+    asset_codes: Dict[int, str] = {}
+
+    for sw_id, s in latest_by_asset.items():
+        if s.asset:
+            asset_codes[sw_id] = s.asset.code
+        for iface in (s.snmp_interfaces or []):
+            if not isinstance(iface, dict):
+                continue
+            iname = str(iface.get("if_name") or "").strip()
+            if iname:
+                try:
+                    port_speed[(sw_id, iname)] = int(iface.get("speed_mbps") or 1000)
+                except (TypeError, ValueError):
+                    port_speed[(sw_id, iname)] = 1000
+                if iface.get("lldp_neighbor_sysname"):
+                    lldp_trunks.add((sw_id, iname))
+        for dep in (s.inferred_dependencies or []):
+            if isinstance(dep, dict) and dep.get("link_type") == "lldp_trunk":
+                iname = str(dep.get("source_interface") or "").strip()
+                if iname:
+                    lldp_trunks.add((sw_id, iname))
+
+        arp_fdb = s.snmp_arp_fdb or {}
+        if isinstance(arp_fdb, dict):
+            for ae in arp_fdb.get("arp_entries") or []:
+                if isinstance(ae, dict) and ae.get("mac") and ae.get("ip"):
+                    mac_to_ip.setdefault(_normalize_mac_value(ae["mac"]), str(ae["ip"]).strip())
+            for fe in arp_fdb.get("fdb_entries") or []:
+                if not isinstance(fe, dict):
+                    continue
+                mac = _normalize_mac_value(fe.get("mac"))
+                iname = str(fe.get("if_name") or "").strip()
+                if not mac or not iname:
+                    continue
+                port_macs.setdefault((sw_id, iname), set()).add(mac)
+                if fe.get("ip"):
+                    mac_to_ip.setdefault(mac, str(fe["ip"]).strip())
+
+    closest = resolve_closest_fdb_ports(port_macs, lldp_trunks)
+    out: List[Dict[str, Any]] = []
+    seen_pairs: set = set()
+
+    for mac, (sw_id, iname) in closest.items():
+        # Descartar puertos puramente trunk con demasiadas MACs si aun así ganaron por falta de acceso
+        if (sw_id, iname) in lldp_trunks or len(port_macs.get((sw_id, iname), set())) > 8:
+            continue
+        tgt = by_mac.get(mac) or (by_ip.get(mac_to_ip[mac]) if mac in mac_to_ip else None)
+        if not tgt or int(tgt.id) == sw_id:
+            continue
+        pair = (sw_id, int(tgt.id))
+        if pair in seen_pairs:
+            continue
+        seen_pairs.add(pair)
+        out.append(
+            {
+                "link_type": "fdb_closest_port",
+                "source_asset_id": sw_id,
+                "source_code": asset_codes.get(sw_id, f"SW-{sw_id}"),
+                "source_interface": iname,
+                "target_asset_id": int(tgt.id),
+                "target_code": tgt.code,
+                "target_interface": mac,
+                "speed_mbps": port_speed.get((sw_id, iname), 1000),
+                "mac": mac,
+                "protocol_label": f"FDB ({iname})",
+            }
+        )
+    return out
 
 
 def _classify_port_dependency(port: int) -> Tuple[str, str]:
@@ -360,14 +585,21 @@ def run_passive_snmp_walk_discovery(
         # Tablas opcionales LLDP-MIB (si el switch tiene `lldp run` habilitado)
         lldp_loc_port_map = {
             k: str(v)
-            for k, v in snmp_walk_subtree(clean_target, port, community, OID_LLDP_LOC_PORT_ID, version, timeout_sec, max_oids_per_table)
+            for k, v in _safe_snmp_walk(clean_target, port, community, OID_LLDP_LOC_PORT_ID, version, timeout_sec, max_oids_per_table)
         }
-        lldp_rem_sys = snmp_walk_subtree(clean_target, port, community, OID_LLDP_REM_SYS_NAME, version, timeout_sec, max_oids_per_table)
+        lldp_rem_sys = _safe_snmp_walk(clean_target, port, community, OID_LLDP_REM_SYS_NAME, version, timeout_sec, max_oids_per_table)
         lldp_rem_port = {
             k: str(v)
-            for k, v in snmp_walk_subtree(clean_target, port, community, OID_LLDP_REM_PORT_ID, version, timeout_sec, max_oids_per_table)
+            for k, v in _safe_snmp_walk(clean_target, port, community, OID_LLDP_REM_PORT_ID, version, timeout_sec, max_oids_per_table)
         }
-        lldp_rem_man = snmp_walk_subtree(clean_target, port, community, OID_LLDP_REM_MAN_ADDR, version, timeout_sec, max_oids_per_table)
+        lldp_rem_man = _safe_snmp_walk(clean_target, port, community, OID_LLDP_REM_MAN_ADDR, version, timeout_sec, max_oids_per_table)
+
+        # Tablas opcionales IP-MIB (ARP), BRIDGE-MIB (FDB MAC -> puerto) y TCP-MIB (puertos en escucha)
+        arp_legacy_rows = _safe_snmp_walk(clean_target, port, community, OID_IP_NET_TO_MEDIA_PHYS, version, timeout_sec, max_oids_per_table)
+        arp_modern_rows = _safe_snmp_walk(clean_target, port, community, OID_IP_NET_TO_PHYSICAL_PHYS, version, timeout_sec, max_oids_per_table)
+        bridge_port_if_rows = _safe_snmp_walk(clean_target, port, community, OID_DOT1D_BASE_PORT_IFINDEX, version, timeout_sec, max_oids_per_table)
+        fdb_port_rows = _safe_snmp_walk(clean_target, port, community, OID_DOT1D_TP_FDB_PORT, version, timeout_sec, max_oids_per_table)
+        tcp_conn_rows = _safe_snmp_walk(clean_target, port, community, OID_TCP_CONN_STATE, version, timeout_sec, max_oids_per_table)
 
         # Extraer IP de gestión remota LLDP desde sufijo `<timeMark>.<localPortNum>.<remIdx>.1.4.A.B.C.D`
         rem_ip_by_local_port: Dict[str, str] = {}
@@ -450,6 +682,113 @@ def run_passive_snmp_walk_discovery(
                     }
                 )
 
+        # Procesar ARP SNMP (`ipNetToMediaPhysAddress` + `ipNetToPhysicalPhysAddress`)
+        arp_by_mac: Dict[str, str] = {}
+        arp_entries: List[Dict[str, str]] = []
+        seen_arp: set = set()
+        for suffix, val in arp_legacy_rows:
+            parts = suffix.split(".")
+            mac = _normalize_mac_value(val)
+            if len(parts) >= 5 and mac and mac != "00:00:00:00:00:00":
+                ip_addr = ".".join(parts[-4:])
+                if (ip_addr, mac) not in seen_arp:
+                    seen_arp.add((ip_addr, mac))
+                    arp_entries.append({"ip": ip_addr, "mac": mac})
+                    arp_by_mac.setdefault(mac, ip_addr)
+        for suffix, val in arp_modern_rows:
+            parts = suffix.split(".")
+            mac = _normalize_mac_value(val)
+            if len(parts) >= 7 and parts[1] == "1" and parts[2] == "4" and mac and mac != "00:00:00:00:00:00":
+                ip_addr = ".".join(parts[3:7])
+                if (ip_addr, mac) not in seen_arp:
+                    seen_arp.add((ip_addr, mac))
+                    arp_entries.append({"ip": ip_addr, "mac": mac})
+                    arp_by_mac.setdefault(mac, ip_addr)
+
+        # Procesar BRIDGE-MIB (`dot1dBasePortIfIndex` + `dot1dTpFdbPort`)
+        if_name_by_idx: Dict[int, str] = {
+            int(k): (if_name_map.get(k) or if_descr_map.get(k) or f"if{k}")
+            for k in all_if_keys
+            if k.isdigit()
+        }
+        bridge_to_ifidx: Dict[int, int] = {}
+        for suffix, val in bridge_port_if_rows:
+            if suffix.isdigit() and isinstance(val, int):
+                bridge_to_ifidx[int(suffix)] = int(val)
+
+        by_mac = _build_cmdb_mac_lookup(db)
+        fdb_entries: List[Dict[str, Any]] = []
+        fdb_count_by_if: Dict[str, int] = {}
+        for suffix, val in fdb_port_rows:
+            parts = suffix.split(".")
+            if len(parts) != 6 or not all(p.isdigit() for p in parts) or not isinstance(val, int):
+                continue
+            mac_str = ":".join(f"{int(p):02X}" for p in parts)
+            bport = int(val)
+            ifidx = bridge_to_ifidx.get(bport, bport)
+            iname = if_name_by_idx.get(ifidx, f"if{ifidx}")
+            ip_guess = arp_by_mac.get(mac_str, "")
+            tgt_asset = by_mac.get(mac_str) or (by_ip.get(ip_guess) if ip_guess else None)
+            fdb_count_by_if[iname] = fdb_count_by_if.get(iname, 0) + 1
+            fdb_entries.append(
+                {
+                    "mac": mac_str,
+                    "bridge_port": bport,
+                    "if_index": ifidx,
+                    "if_name": iname,
+                    "ip": ip_guess,
+                    "asset_id": tgt_asset.id if tgt_asset else None,
+                    "asset_code": tgt_asset.code if tgt_asset else "",
+                }
+            )
+
+        # Inferir dependencias `fdb_access_port` solo en bocas de acceso (<= 4 MACs) sin LLDP previo
+        lldp_if_names = {
+            str(d.get("source_interface") or "")
+            for d in inferred_deps
+            if d.get("link_type") == "lldp_trunk"
+        }
+        seen_fdb_targets: set = set()
+        for fe in fdb_entries:
+            iname = fe["if_name"]
+            tgt_id = fe.get("asset_id")
+            if not tgt_id or iname in lldp_if_names:
+                continue
+            if fdb_count_by_if.get(iname, 0) > 4:
+                continue
+            if matched_asset and int(tgt_id) == int(matched_asset.id):
+                continue
+            if (iname, tgt_id) in seen_fdb_targets:
+                continue
+            seen_fdb_targets.add((iname, tgt_id))
+            inferred_deps.append(
+                {
+                    "link_type": "fdb_access_port",
+                    "source_asset_id": matched_asset.id if matched_asset else None,
+                    "source_code": matched_asset.code if matched_asset else sys_name,
+                    "source_interface": iname,
+                    "target_asset_id": tgt_id,
+                    "target_code": fe["asset_code"],
+                    "target_interface": fe["mac"],
+                    "protocol_label": f"FDB MAC ({iname})",
+                }
+            )
+
+        # Procesar TCP-MIB (`tcpConnState == 2` = LISTEN)
+        tcp_ports_set: set = set()
+        for suffix, val in tcp_conn_rows:
+            if val == 2:
+                parts = suffix.split(".")
+                if len(parts) >= 10 and parts[4].isdigit():
+                    pnum = int(parts[4])
+                    if 1 <= pnum <= 65535:
+                        tcp_ports_set.add(pnum)
+        tcp_listening_ports = sorted(tcp_ports_set)
+        snmp_listen_objs = [
+            {"port": p, "proto": "tcp", "process": "snmp-tcpConnTable"}
+            for p in tcp_listening_ports
+        ]
+
         snap = AiPassiveDiscoverySnapshot(
             run_code=run_code,
             collector_type="snmp_if_lldp_ro",
@@ -458,7 +797,13 @@ def run_passive_snmp_walk_discovery(
             status="completed",
             hostname_detected=sys_name[:180],
             os_or_sysdescr=sys_descr[:255],
+            listening_ports=snmp_listen_objs,
             snmp_interfaces=interfaces_list,
+            snmp_arp_fdb={
+                "arp_entries": arp_entries[:250],
+                "fdb_entries": fdb_entries[:250],
+                "tcp_listening_ports": tcp_listening_ports,
+            },
             inferred_dependencies=inferred_deps,
             collected_by=collected_by,
         )
@@ -773,6 +1118,7 @@ def serialize_passive_snapshot(snap: AiPassiveDiscoverySnapshot) -> Dict[str, An
         "containers": snap.containers or [],
         "web_vhosts_or_dbs": snap.web_vhosts_or_dbs or [],
         "snmp_interfaces": snap.snmp_interfaces or [],
+        "snmp_arp_fdb": snap.snmp_arp_fdb or {},
         "inferred_dependencies": snap.inferred_dependencies or [],
         "topology_applied": bool(snap.topology_applied),
         "applied_by": snap.applied_by or "",

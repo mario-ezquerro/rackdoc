@@ -1086,6 +1086,7 @@ class AiPassiveDiscoverySnapshot(Base):
     containers = Column(JSON, default=list)
     web_vhosts_or_dbs = Column(JSON, default=list)
     snmp_interfaces = Column(JSON, default=list)
+    snmp_arp_fdb = Column(JSON, default=dict)
     inferred_dependencies = Column(JSON, default=list)
 
     topology_applied = Column(Boolean, default=False)
@@ -1097,6 +1098,37 @@ class AiPassiveDiscoverySnapshot(Base):
     collected_at = Column(DateTime, default=utcnow, index=True)
 
     asset = relationship("CmdbAsset")
+
+
+# ==============================================================================
+# OVERRIDES DE TOPOLOGÍA 2D (POSICIONES, METADATOS Y ENLACES / FEEDBACK LOOP)
+# ==============================================================================
+
+
+class TopologyOverride(Base):
+    """
+    Memoria persistente de ediciones del operador sobre el esquema de topología 2D:
+    - `node_pos`: posición manual `(pos_x, pos_y)` por `scope_key` y `target_key` (node_id).
+    - `node_meta`: correcciones globales (`scope_key='*'`) de `layer_key`, `device_kind` o etiqueta.
+    - `link_add` / `link_suppress`: enlaces manuales o suprimidos que ni el motor heurístico ni la IA deben reabrir.
+    """
+    __tablename__ = "topology_overrides"
+
+    id = Column(Integer, primary_key=True, index=True)
+    scope_key = Column(String(80), nullable=False, default="*", index=True)
+    # override_kind: 'node_pos' | 'node_meta' | 'link_add' | 'link_suppress'
+    override_kind = Column(String(24), nullable=False, index=True)
+    target_key = Column(String(160), nullable=False, index=True)
+    pos_x = Column(Float, nullable=True)
+    pos_y = Column(Float, nullable=True)
+    layer_key = Column(String(48), default="")
+    device_kind = Column(String(48), default="")
+    custom_label = Column(String(180), default="")
+    link_label = Column(String(120), default="")
+    link_style = Column(String(24), default="medium")
+    suppressed = Column(Boolean, default=False)
+    updated_by = Column(String(120), default="operator")
+    updated_at = Column(DateTime, default=utcnow)
 
 
 # ==============================================================================
@@ -1202,6 +1234,62 @@ class AssetCustomChart(Base):
     created_at = Column(DateTime, default=utcnow)
 
     asset = relationship("CmdbAsset")
+
+
+# ==============================================================================
+# SNAPSHOTS HISTÓRICOS DE TOPOLOGÍA 2D (DRIFT) Y ENLACES DE COMPARTICIÓN RO
+# ==============================================================================
+
+
+class TopologySnapshot(Base):
+    """
+    Instantánea fechada e inmutable del esquema topológico 2D para auditorías de drift
+    (equipos añadidos, eliminados, modificados o cambios de enlaces/riesgos).
+    """
+    __tablename__ = "topology_snapshots"
+
+    id = Column(Integer, primary_key=True, index=True)
+    code = Column(String(64), unique=True, nullable=False, index=True)
+    name = Column(String(180), nullable=False)
+    scope_type = Column(String(40), nullable=False, default="global_cpd")
+    scope_target_id = Column(Integer, nullable=True)
+    view_mode = Column(String(32), nullable=False, default="overview")
+    notes = Column(Text, default="")
+    node_count = Column(Integer, default=0)
+    edge_count = Column(Integer, default=0)
+    schema_payload = Column(JSON, default=dict)
+    created_by = Column(String(120), default="editor")
+    created_at = Column(DateTime, default=utcnow, index=True)
+
+
+class TopologyShareLink(Base):
+    """
+    Enlace de compartición 100% solo-lectura de una topología (en vivo o congelada en snapshot),
+    con contraseña opcional (hash bcrypt) y fecha de expiración.
+    """
+    __tablename__ = "topology_share_links"
+
+    id = Column(Integer, primary_key=True, index=True)
+    token = Column(String(64), unique=True, nullable=False, index=True)
+    title = Column(String(180), nullable=False)
+    scope_type = Column(String(40), nullable=False, default="global_cpd")
+    scope_target_id = Column(Integer, nullable=True)
+    view_mode = Column(String(32), nullable=False, default="overview")
+    layout_mode = Column(String(32), nullable=False, default="hierarchical")
+    edge_coloring = Column(String(24), nullable=False, default="type")
+    snapshot_id = Column(
+        Integer,
+        ForeignKey("topology_snapshots.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    password_hash = Column(String(255), default="")
+    expires_at = Column(DateTime, nullable=True)
+    is_active = Column(Boolean, default=True, index=True)
+    view_count = Column(Integer, default=0)
+    created_by = Column(String(120), default="editor")
+    created_at = Column(DateTime, default=utcnow)
+
+    snapshot = relationship("TopologySnapshot")
 
 
 

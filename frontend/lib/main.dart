@@ -8,6 +8,7 @@ import 'core/api_client.dart';
 import 'core/image_file_picker.dart';
 import 'features/admin/admin_view.dart';
 import 'features/ai_agent/ai_agent_view.dart';
+import 'features/ai_agent/widgets/public_topology_share_view.dart';
 import 'features/certscope/certscope_view.dart';
 import 'features/cmdb/cmdb_view.dart';
 import 'features/datacenter/datacenter_floor_view.dart';
@@ -29,8 +30,20 @@ void main() {
 class RackDocApp extends StatelessWidget {
   const RackDocApp({super.key});
 
+  String? _resolvePublicShareToken() {
+    final qp = (Uri.base.queryParameters['share_topo'] ?? '').trim();
+    if (qp.isNotEmpty) return qp;
+    final frag = Uri.base.fragment;
+    const prefix = '/share/topo/';
+    if (frag.startsWith(prefix) && frag.length > prefix.length) {
+      return frag.substring(prefix.length).trim();
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final shareToken = _resolvePublicShareToken();
     return MaterialApp(
       title: 'RackDoc8 — DCIM & Visual Rack Manager',
       debugShowCheckedModeBanner: false,
@@ -47,8 +60,10 @@ class RackDocApp extends StatelessWidget {
           ),
         ),
       ),
-      home: const SelectionArea(
-        child: RackDocShell(),
+      home: SelectionArea(
+        child: shareToken != null
+            ? PublicTopologyShareView(token: shareToken)
+            : const RackDocShell(),
       ),
     );
   }

@@ -1,6 +1,6 @@
-# RackDoc8 (`v1.4.0`) — Arquitectura Técnica y Diseño Modular
+# RackDoc8 (`v1.5.0`) — Arquitectura Técnica y Diseño Modular
 
-**RackDoc8** es una plataforma unificada de **DCIM visual**, **CMDB Multi-IP**, **Auditoría SSL/TLS (`CertScope`)**, **Monitorización Multiprotocolo (`Nagios + SNMP + Prometheus + OpenTelemetry`)**, **Gestión de Alarmas SRE** y **Agente IA Analista y Autodocumentador Solo-Lectura (`Ollama Local + MCP`)**, orquestada en 4 contenedores Docker ligeros.
+**RackDoc8** es una plataforma unificada de **DCIM visual**, **CMDB Multi-IP**, **Motor Topológico v4 Multi-Perspectiva (L2/L3/Workloads/Servicios)**, **Auditoría SSL/TLS (`CertScope`)**, **Monitorización Multiprotocolo (`Nagios + SNMP + Prometheus + OpenTelemetry`)**, **Gestión de Alarmas SRE** y **Agente IA Analista y Autodocumentador Solo-Lectura (`Ollama Local + MCP`)**, orquestada en 4 contenedores Docker ligeros.
 
 ---
 
@@ -67,10 +67,14 @@ El backend sigue una arquitectura limpia en **4 estratos** bajo Python 3.12 y Fa
    - `network_host_service.py`: máquina de estados Nagios (`SOFT`/`HARD`), enrutamiento SMTP de alarmas SRE, cálculo de antigüedad de alarma, generación de `targets_dynamic.json` para Prometheus e ingesta OTLP.
    - `certscope_service.py`: negociación SSL/TLS y STARTTLS, parseo X.509 y alertas de vencimiento.
    - `monitor.py`: sondas reales `ICMP`, `TCP`, `UDP`, `SSH`, `HTTP/HTTPS` y `SNMP` (codificación ASN.1/BER nativa).
+   - `ai_network_schema_service.py`: Motor Topológico v4 (5 perspectivas `overview`/`l2_physical`/`l3_logical`/`workloads`/`applications`, layout baricéntrico/agrupado/force/anillo Tarjan, overrides persistentes `TopologyOverride` e inferencia IA).
+   - `topology_snapshot_service.py`: Snapshots fechados inmutables (`TopologySnapshot`), auditoría de drift + digest Markdown y enlaces públicos solo-lectura (`TopologyShareLink` con contraseña bcrypt y expiración).
+   - `passive_discovery_service.py` y `infra_connectors_service.py`: Walk SNMP ASN.1/BER (`IF-MIB`, `LLDP-MIB`, `IP-MIB`, `BRIDGE-MIB`, `TCP-MIB`), algoritmo FDB `closest_ports`, auditoría RO SSH/WinRM y conectores RO para `Proxmox VE`, `Docker Engine` y `UniFi Controller`.
+   - `service_catalog.py` y `os_fingerprint_service.py`: huella TCP/IP, OUI MAC y catálogo declarativo IT + OT/Industrial.
    - `excel_export.py`: generación e importación de libros `.xlsx` con `openpyxl`.
 
 4. **Persistencia y Migraciones (`app/models.py`, `app/db_migrations.py`, `alembic/`)**:
-   - **31 tablas relacionales** gobernadas por **Alembic** en cada arranque (`run_migrations()`), sobre SQLite en modo `WAL` (`PRAGMA foreign_keys=ON`) o PostgreSQL vía `DATABASE_URL`.
+   - Esquema versionado y gobernado por **Alembic** (`head c4d82e5f1a23`, migraciones idempotentes ejecutadas en `run_migrations()`), sobre SQLite en modo `WAL` (`PRAGMA foreign_keys=ON`) o PostgreSQL vía `DATABASE_URL`.
    - Verificación estática de integridad de atributos ORM mediante `backend/tools/escaneo_atributos_orm.py` e integración continua con `pytest` en `backend/tests/`.
 
 ---
@@ -97,4 +101,4 @@ Para evitar archivos monolíticos manteniendo cohesión de estado y `0` avisos e
 | **7. CertScope** | `features/certscope/certscope_view.dart` | Vista autocontenida de auditoría TLS/X.509 |
 | **8. Alarmas SRE** | `features/sre_alarms/sre_alarms_view.dart` | `network_hosts/sre_alarms/sre_alarms_live_tab.dart`, `sre_alerts_routing_and_slo_tabs.dart`, `sre_ansible_and_ai_docs_tab.dart` |
 | **9. Administración** | `features/admin/admin_view.dart` | Usuarios locales, servidores AD/LDAP, roles RBAC y tarjeta `ai_agent/widgets/ai_engine_admin_card.dart` |
-| **10. Agente IA (RO)** | `features/ai_agent/ai_agent_view.dart` | Autodocumentación Markdown/Mermaid, Auditoría SPOF, Copiloto Solo-Lectura y Borradores CMDB (+ `backend/mcp_server/rackdoc_mcp.py`) |
+| **10. Agente IA (RO)** | `features/ai_agent/ai_agent_view.dart` | Autodocumentación Markdown/Mermaid, Motor Topológico v4 (`ai_network_schema_tab.dart`), Descubrimiento Pasivo RO, Snapshots/Drift, `PublicTopologyShareView` y `backend/mcp_server/rackdoc_mcp.py` |

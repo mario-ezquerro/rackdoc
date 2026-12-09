@@ -44,6 +44,7 @@ from cryptography import x509
 
 from ..logging_setup import get_logger
 from .monitor import _encode_ber_length, _encode_oid
+from .service_catalog import has_ot_protocols, identify_services_from_ports
 
 logger = get_logger(__name__)
 
@@ -1851,5 +1852,7 @@ def fingerprint_active_host(
         },
         "open_ports": open_ports,
         "open_services": open_services,
+        "detected_services": identify_services_from_ports(open_ports),
+        "is_ot_device": has_ot_protocols(open_ports),
         "evidence": evidence,
     }

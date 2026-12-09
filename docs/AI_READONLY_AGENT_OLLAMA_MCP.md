@@ -1,6 +1,6 @@
-# RackDoc AI (`v1.4.0`) — Guía del Agente IA Solo-Lectura, Autodocumentador, Esquemas 2D, Descubrimiento Pasivo y Servidor MCP
+# RackDoc AI (`v1.5.0`) — Guía del Agente IA Solo-Lectura, Motor Topológico v4, Descubrimiento Pasivo y Servidor MCP
 
-> **Módulos implicados:** `10. Agente IA (RO)` · `9. Administración -> Motor de IA` · `backend/mcp_server/rackdoc_mcp.py`
+> **Módulos implicados:** `10. Agente IA (RO)` · `9. Administración -> Motor de IA` · `backend/mcp_server/rackdoc_mcp.py` · Ver también [`docs/TOPOLOGY_V4_ENGINE.md`](TOPOLOGY_V4_ENGINE.md)
 
 ---
 
@@ -43,9 +43,8 @@ Desde **`9. Administración -> Motor de IA Solo-Lectura`** (exclusivo rol `admin
 1. **`1. Autodocumentación & Runbooks`**:
    - Genera dossiers completos en GitHub-Flavored Markdown + diagramas `Mermaid` por alcance (*CPD Completo*, *Auditoría Integral SPOF*, *Sede*, *Bastidor Rack*, *Stack 2D* o *Host*).
    - Incorpora el **Visor Gráfico Mermaid Nativo (`MermaidVisualViewer`)** 100% local/offline (sin CDNs externos), con modos `Dossier + Visor`, `Solo Visor Mermaid` y `Solo Markdown`, conmutador en vivo `Vertical (TD)` ⇄ `Horizontal (LR)`, zoom/pan, vista a pantalla completa, exportación PNG 2x y descarga directa `.md`.
-2. **`2. Esquemas de Red 2D (IA)`**:
-   - Lienzo interactivo CAD 2D en **5 capas** (*Subredes/Perímetro*, *Conmutación/Racks*, *Hipervisores/Hierro*, *VMs/Apps/Contenedores*, *BBDD/Almacenamiento*).
-   - Distingue visualmente cableado físico, relación `Hipervisor -> VM`, enlaces lógicos confirmados y **enlaces descubiertos pasivamente en modo RO (línea discontinua cian)**, marcando con borde rojo los nodos con SPOF o riesgo TLS/SRE.
+2. **`2. Esquemas de Red 2D (Motor Topológico v4)`**:
+   - Lienzo interactivo multi-perspectiva (**`Global`**, **`L2 Física`**, **`L3 Subredes`**, **`Workloads`**, **`Servicios/SRE`**) con layouts Jerárquico/Baricéntrico, Force-Directed, Agrupado, Anillo L2 (Tarjan) y Manual; colapso C4 por contenedor (`N1..N4`), Handle Picking anti-obstáculos (`ObstacleGrid` + Liang-Barsky), coloreado por velocidad L2 / *mismatch*, trazado salto-a-salto, Zoom Semántico (LOD), overrides persistentes + `Inferir con IA`, Snapshots/Drift y enlaces públicos solo-lectura (`?share_topo=<token>`).
    - Exporta en **`.DRAWIO` (Visio / diagrams.net)**, **`.DIA` (GNOME Dia)**, **`.PNG` (2x)**, **`.PDF` (A4 apaisado)**, **`.SVG`**, **`.CSV`** y **`.JSON`**, o publica el esquema con 1 clic en **`4. Red & Host`**.
 3. **`3. SPOFs, SRE & FinOps`**:
    - Detecta concentración de clusters en un mismo hipervisor o rack, falta de doble cadena eléctrica PDU/SAI, hosts críticos sin regla de guardia SRE, certificados TLS próximos a caducar, **saturación de CPU/RAM/Disco (`>85%`)** y **sobredimensionamiento FinOps (`<10%` en máquinas grandes)** en Prometheus.
@@ -55,7 +54,8 @@ Desde **`9. Administración -> Motor de IA Solo-Lectura`** (exclusivo rol `admin
    - Revisa y aplica con 1 clic descripciones operativas, sistemas operativos/firmware o alineaciones de criticidad sugeridas.
 6. **`6. Descubrimiento Pasivo RO`** (y **`6. CMDB & Control IPs -> Escáner IP/CIDR`**):
    - **Huella de Red, OS, Pila TCP/IP y OUI MAC (`os_fingerprint_service.py`)**: al escanear cualquier IP, rango o red CIDR, perfila cada máquina activa sin requerir privilegios root (`CAP_NET_RAW`) ni credenciales, combinando respuestas de pila TCP/IP (`ICMP TTL` + estimación de saltos L3, `TCP MSS`, `Window Scale`, `Timestamps`, `SACK`), dirección MAC normalizada + fabricante IEEE OUI / hipervisor (`VMware`, `Proxmox`, `KVM`, `Hyper-V`, `Cisco`, `Fortinet`, `Ubiquiti`, `MikroTik`, `Synology`, `Dell`, `HPE`, etc.) y firmas L7 (`SSH`, `HTTP/HTTPS + X.509 TLS`, desafío público `SMB2/NTLMSSP Build`, `NetBIOS NBSTAT`, `SNMPv2c sysDescr/sysName` y `mDNS`).
-   - **Walk SNMP `IF-MIB` + `LLDP-MIB` (`161/UDP`)**: descubre bocas, velocidades, MACs, estados y vecinos LLDP.
+   - **Walk SNMP extendido (`IF-MIB`, `LLDP-MIB`, `IP-MIB`, `BRIDGE-MIB`, `TCP-MIB`) (`161/UDP`)**: descubre bocas, velocidades, MACs, ARP, tabla FDB multi-switch (`closest_ports`), puertos TCP en escucha y vecinos LLDP.
+   - **Catálogo IT + OT/Industrial y Conectores RO Nativos**: identifica servicios IT y OT (`Modbus`, `OPC UA`, `BACnet`, `S7comm`, `DNP3`, `MQTT`) y sincroniza **Proxmox VE**, **Docker Engine** y **UniFi Controller** desde `4. Red & Host -> Conectores`.
    - **Auditoría SSH (Linux) / WinRM (Windows)**: descubre puertos escuchando, conexiones TCP establecidas entre servidores y contenedores Docker/Podman sin escribir en el disco remoto.
 
 ---

@@ -1003,6 +1003,20 @@ class TechStackNodeMoveInput(BaseModel):
     ssh_port: Optional[int] = None
 
 
+class TechStackNodePositionItem(BaseModel):
+    """Posición normalizada de un nodo dentro de una actualización batch de layout."""
+    node_id: int
+    pos_x: float
+    pos_y: float
+
+
+class TechStackBatchLayoutInput(BaseModel):
+    """Actualización en lote de posiciones de nodos (y opcionalmente cajas/escala) de un Stack 2D."""
+    positions: List[TechStackNodePositionItem]
+    canvas_boxes: Optional[List[Dict[str, Any]]] = None
+    map_scale: Optional[float] = None
+
+
 class TechStackEdgeInput(BaseModel):
     """Datos de entrada validados para `TechStackEdge`."""
     stack_id: int
@@ -1302,6 +1316,82 @@ class AiPublishNetworkSchemaInput(BaseModel):
     scope_target_id: Optional[int] = None
     stack_name: str = ""
     include_passive_ro_edges: bool = True
+
+
+class TopologyPositionItem(BaseModel):
+    """Coordenada manual en píxeles de un nodo del esquema 2D."""
+    node_id: str
+    x: float
+    y: float
+
+
+class TopologySavePositionsInput(BaseModel):
+    """Guarda posiciones manuales de nodos arrastrados en el mapa de red 2D."""
+    scope_type: str = "global_cpd"
+    scope_target_id: Optional[int] = None
+    positions: List[TopologyPositionItem]
+
+
+class TopologyRearrangeInput(BaseModel):
+    """Reorganiza el layout del mapa 2D manteniendo o reseteando posiciones manuales."""
+    scope_type: str = "global_cpd"
+    scope_target_id: Optional[int] = None
+    preserve_manual: bool = True
+    layout_mode: str = "hierarchical"
+    collapse_endpoints: bool = True
+    spacing: float = 150.0
+
+
+class TopologyNodeOverrideInput(BaseModel):
+    """Corrección persistente de capa, tipo de dispositivo o etiqueta de un nodo."""
+    node_id: str
+    layer_key: str = ""
+    device_kind: str = ""
+    custom_label: str = ""
+    reset: bool = False
+
+
+class TopologyLinkOverrideInput(BaseModel):
+    """Gestión persistente de enlaces añadidos o suprimidos en el mapa 2D."""
+    source_id: str
+    target_id: str
+    action: str = "add"  # add | suppress | restore
+    label: str = ""
+    style: str = "medium"
+
+
+class TopologyAiInferInput(BaseModel):
+    """Solicitud de inferencia topológica IA con respeto al historial de overrides."""
+    scope_type: str = "global_cpd"
+    scope_target_id: Optional[int] = None
+    apply_directly: bool = False
+
+
+class TopologySnapshotCreateInput(BaseModel):
+    """Crea una instantánea fechada de topología 2D para auditorías de drift."""
+    name: str
+    scope_type: str = "global_cpd"
+    scope_target_id: Optional[int] = None
+    view_mode: str = "overview"
+    notes: str = ""
+
+
+class TopologyShareCreateInput(BaseModel):
+    """Genera un enlace público solo-lectura hacia una topología (con contraseña y caducidad opcionales)."""
+    title: str
+    scope_type: str = "global_cpd"
+    scope_target_id: Optional[int] = None
+    view_mode: str = "overview"
+    layout_mode: str = "hierarchical"
+    edge_coloring: str = "type"
+    snapshot_id: Optional[int] = None
+    password: str = ""
+    expires_in_hours: Optional[int] = 168
+
+
+class TopologyShareAccessInput(BaseModel):
+    """Credencial opcional para desbloquear un enlace compartido protegido por contraseña."""
+    password: str = ""
 
 
 # ==============================================================================

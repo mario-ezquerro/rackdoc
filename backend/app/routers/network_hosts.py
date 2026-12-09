@@ -46,12 +46,18 @@ from ..schemas import (
     TechStackEdgeUpdateInput,
     TechStackNodeInput,
     TechStackNodeMoveInput,
+    TechStackBatchLayoutInput,
     TelemetryPreviewQueryInput,
     TelemetryProfileInput,
     TelemetryTargetInput,
     TelemetryTargetProbeInput,
 )
 from ..routers._common import api_router
+from ..services.infra_connectors_service import (
+    sync_docker_engine_connector,
+    sync_proxmox_ve_connector,
+    sync_unifi_controller_connector,
+)
 from ..services.network_host_service import TIPOS_PUBLICADOS_A_PROMETHEUS, _dispatch_alert_notification, build_network_hosts_overview, ensure_network_hosts_seeded, evaluate_all_network_service_checks, execute_host_ssh_diagnostic, get_asset_telemetry_timeseries, handle_ansible_host_upsert_webhook, run_single_service_check, run_snmp_switch_discovery, sync_prometheus_targets_file
 from ..services.telemetry_profiles_service import (
     EXPORTER_PRESETS,
@@ -314,19 +320,15 @@ def create_infra_connector_endpoint(payload: InfraConnectorInput, db: Session = 
 @api_router.post(
     "/network-hosts/connectors/{connector_id}/sync",
     tags=["Red & Host (Topología Lógica, Nagios, SNMP & Prometheus)"],
-    summary="Sincronizar un Conector de Infraestructura (solo contacta de verdad con los de tipo snmp_switch)",
+    summary="Sincronizar un Conector de Infraestructura en modo Solo-Lectura (SNMP, Proxmox VE, Docker, UniFi, Prometheus)",
     description=(
         "Comportamiento según el tipo de conector:\n\n"
         "- `snmp_switch`: lanza la comprobación SNMP real contra el equipo.\n"
-        "- `node_exporter`, `windows_exporter`, `haproxy_stats`: el endpoint ya está publicado para "
-        "Prometheus, que lo raspa por su cuenta cada 15 s.\n"
-        "- **Resto de tipos** (`proxmox_ve`, `vmware_vsphere`, `hyperv`, `kvm_libvirt`, `xcpng`, "
-        "`docker_engine`, `portainer`, `kubernetes`, `apache_status`, `nginx_status`, `postgresql`, "
-        "`mysql_mariadb`, `redis`): **no se contacta con el sistema remoto** y el conector queda en "
-        "estado `never`. No se descubren VMs, contenedores, virtual hosts ni bases de datos. "
-        "Ver 'Estado de implementación' en el README.\n\n"
-        "Valores de `last_sync_status`: `ok` (contactado y responde), `error` (contactado y falla), "
-        "`never` (no se ha contactado)."
+        "- `proxmox_ve` / `proxmox`: consulta `/api2/json/cluster/resources` en modo solo-lectura.\n"
+        "- `docker_engine`: consulta `/containers/json?all=1` en modo solo-lectura.\n"
+        "- `unifi_controller`: consulta `/api/s/{site}/stat/device` + `stat/sta` en modo solo-lectura.\n"
+        "- `node_exporter`, `windows_exporter`, `haproxy_stats`, etc.: publicados en `targets_dynamic.json` para Prometheus.\n"
+        "- Resto de tipos propietarios (`vmware_vsphere`, `hyperv`, `kvm_libvirt`, `xcpng`, etc.): permanecen en estado `never`.\n"
     ),
 )
 def sync_infra_connector_endpoint(connector_id: int, db: Session = Depends(get_db)):
@@ -342,29 +344,40 @@ def sync_infra_connector_endpoint(connector_id: int, db: Session = Depends(get_d
             asset_id=conn.linked_asset_id,
             rack_device_id=conn.linked_rack_device_id,
         )
-        # El sondeo puede devolver "offline": un switch que no contesta por SNMP no
-        # es una sincronización correcta, así que el estado lo decide la respuesta.
         respondio = disc["snmp_status"] == "online"
         conn.last_sync_status = "ok" if respondio else "error"
         conn.last_sync_at = utcnow()
         conn.discovered_items_count = disc["discovered_ports_count"]
-        # El recorrido de bocas IF-MIB / LLDP-MIB no está implementado, así que estos
-        # contadores valen siempre 0. El texto lo dice en lugar de hablar de un
-        # "SNMP Walk completado" que nunca ha ocurrido.
         conn.last_sync_summary = (
             (
                 f"Respuesta SNMP correcta de {conn.endpoint_host}. "
-                f"El inventario de bocas IF-MIB y de vecinos LLDP no está implementado "
-                f"({disc['discovered_ports_count']} bocas, {disc['lldp_neighbors_count']} vecinos)."
+                f"Para recorrido completo IF-MIB/LLDP/ARP/FDB usa 10. Agente IA -> Descubrimiento Pasivo RO."
             )
             if respondio
             else f"Sin respuesta SNMP de {conn.endpoint_host}: {disc['detail']}"
         )
+    elif conn.connector_type in {"proxmox_ve", "proxmox"}:
+        try:
+            sync_proxmox_ve_connector(db, conn)
+        except Exception as exc:
+            conn.last_sync_status = "error"
+            conn.last_sync_at = utcnow()
+            conn.last_sync_summary = f"Error conectando a Proxmox VE ({conn.endpoint_host}:{conn.endpoint_port}): {exc}"
+    elif conn.connector_type in {"docker_engine", "docker"}:
+        try:
+            sync_docker_engine_connector(db, conn)
+        except Exception as exc:
+            conn.last_sync_status = "error"
+            conn.last_sync_at = utcnow()
+            conn.last_sync_summary = f"Error conectando a Docker Engine ({conn.endpoint_host}:{conn.endpoint_port}): {exc}"
+    elif conn.connector_type == "unifi_controller":
+        try:
+            sync_unifi_controller_connector(db, conn)
+        except Exception as exc:
+            conn.last_sync_status = "error"
+            conn.last_sync_at = utcnow()
+            conn.last_sync_summary = f"Error conectando a UniFi Controller ({conn.endpoint_host}:{conn.endpoint_port}): {exc}"
     elif conn.connector_type in TIPOS_PUBLICADOS_A_PROMETHEUS:
-        # Aquí RackDoc tampoco habla con el agente, pero sí hace algo comprobable:
-        # escribe el endpoint en los ficheros de descubrimiento de Prometheus
-        # (sync_prometheus_targets_file, al final de la función), y es Prometheus
-        # quien lo raspa de verdad cada 15 s.
         conn.last_sync_status = "ok"
         conn.last_sync_at = utcnow()
         conn.last_sync_summary = (
@@ -372,10 +385,6 @@ def sync_infra_connector_endpoint(connector_id: int, db: Session = Depends(get_d
             f"que lo raspa cada 15 s. RackDoc no lo consulta directamente."
         )
     else:
-        # Para el resto de tipos no se contacta con el sistema remoto. El estado se
-        # queda en "never" para que el semáforo no se lea como "he hablado con
-        # Proxmox y está bien", y last_sync_at sigue sin fecha porque no ha habido
-        # sincronización ninguna que fechar.
         conn.last_sync_status = "never"
         conn.last_sync_summary = (
             f"Sin comprobar: la sincronización de conectores de tipo "
@@ -781,6 +790,36 @@ def delete_tech_stack_diagram_endpoint(stack_id: int, db: Session = Depends(get_
     db.query(TechStackEdge).filter(TechStackEdge.stack_id == stack_id).delete()
     db.query(TechStackNode).filter(TechStackNode.stack_id == stack_id).delete()
     db.delete(st)
+    db.commit()
+    return build_network_hosts_overview(db)
+
+
+@api_router.put(
+    "/network-hosts/tech-stacks/{stack_id}/layout",
+    tags=["Red & Host (Topología Lógica, Nagios, SNMP & Prometheus)"],
+    summary="Actualizar en lote las posiciones X/Y de todos los nodos de un Stack Tecnológico (Auto-Layout)",
+)
+def batch_update_tech_stack_layout_endpoint(
+    stack_id: int,
+    payload: TechStackBatchLayoutInput,
+    db: Session = Depends(get_db),
+):
+    st = db.query(TechStackDiagram).filter(TechStackDiagram.id == stack_id).first()
+    if not st:
+        raise HTTPException(status_code=404, detail="Stack Tecnológico no encontrado.")
+    stack_nodes = {
+        sn.id: sn
+        for sn in db.query(TechStackNode).filter(TechStackNode.stack_id == stack_id).all()
+    }
+    for item in payload.positions:
+        sn = stack_nodes.get(item.node_id)
+        if sn is not None:
+            sn.pos_x = max(0.005, min(0.98, float(item.pos_x)))
+            sn.pos_y = max(0.005, min(0.98, float(item.pos_y)))
+    if payload.canvas_boxes is not None:
+        st.canvas_boxes = list(payload.canvas_boxes)
+    if payload.map_scale is not None:
+        st.map_scale = max(0.25, min(2.5, float(payload.map_scale)))
     db.commit()
     return build_network_hosts_overview(db)
 

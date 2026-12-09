@@ -941,6 +941,13 @@ class RackDocApiClient {
     return Map<String, dynamic>.from(await _put('/network-hosts/tech-stacks/$stackId', payload) as Map);
   }
 
+  Future<Map<String, dynamic>> batchUpdateTechStackLayout(
+    int stackId,
+    Map<String, dynamic> payload,
+  ) async {
+    return Map<String, dynamic>.from(await _put('/network-hosts/tech-stacks/$stackId/layout', payload) as Map);
+  }
+
   Future<Map<String, dynamic>> deleteTechStackDiagram(int stackId) async {
     return Map<String, dynamic>.from(await _delete('/network-hosts/tech-stacks/$stackId') as Map);
   }
@@ -1255,10 +1262,24 @@ class RackDocApiClient {
   Future<Map<String, dynamic>> getAiAnalyzedNetworkSchema({
     String scopeType = 'global_cpd',
     int? scopeTargetId,
+    String viewMode = 'overview',
+    String layoutMode = 'hierarchical',
+    bool collapseEndpoints = true,
+    List<String> expandedGroups = const [],
+    double spacing = 150.0,
   }) async {
-    final params = <String, dynamic>{'scope_type': scopeType};
+    final params = <String, dynamic>{
+      'scope_type': scopeType,
+      'view_mode': viewMode,
+      'layout_mode': layoutMode,
+      'collapse_endpoints': collapseEndpoints,
+      'spacing': spacing,
+    };
     if (scopeTargetId != null) {
       params['scope_target_id'] = scopeTargetId;
+    }
+    if (expandedGroups.isNotEmpty) {
+      params['expanded_groups'] = expandedGroups.join(',');
     }
     return Map<String, dynamic>.from(
       await _get('/ai-agent/network-schema', params) as Map,
@@ -1270,6 +1291,127 @@ class RackDocApiClient {
   ) async {
     return Map<String, dynamic>.from(
       await _post('/ai-agent/network-schema/publish-stack', payload) as Map,
+    );
+  }
+
+  Future<Map<String, dynamic>> saveTopologyNodePositions(
+    Map<String, dynamic> payload,
+  ) async {
+    return Map<String, dynamic>.from(
+      await _put('/ai-agent/network-schema/positions', payload) as Map,
+    );
+  }
+
+  Future<Map<String, dynamic>> rearrangeTopologyLayout(
+    Map<String, dynamic> payload,
+  ) async {
+    return Map<String, dynamic>.from(
+      await _post('/ai-agent/network-schema/rearrange', payload) as Map,
+    );
+  }
+
+  Future<Map<String, dynamic>> upsertTopologyNodeOverride(
+    Map<String, dynamic> payload,
+  ) async {
+    return Map<String, dynamic>.from(
+      await _put('/ai-agent/network-schema/node-override', payload) as Map,
+    );
+  }
+
+  Future<Map<String, dynamic>> upsertTopologyLinkOverride(
+    Map<String, dynamic> payload,
+  ) async {
+    return Map<String, dynamic>.from(
+      await _post('/ai-agent/network-schema/link-override', payload) as Map,
+    );
+  }
+
+  Future<Map<String, dynamic>> inferTopologyWithAi(
+    Map<String, dynamic> payload,
+  ) async {
+    return Map<String, dynamic>.from(
+      await _post('/ai-agent/network-schema/ai-infer', payload) as Map,
+    );
+  }
+
+  Future<Map<String, dynamic>> listTopologySnapshots({
+    String? scopeType,
+  }) async {
+    final q = <String, dynamic>{};
+    if (scopeType != null && scopeType.isNotEmpty) q['scope_type'] = scopeType;
+    return Map<String, dynamic>.from(
+      await _get('/ai-agent/network-schema/snapshots', q) as Map,
+    );
+  }
+
+  Future<Map<String, dynamic>> createTopologySnapshot(
+    Map<String, dynamic> payload,
+  ) async {
+    return Map<String, dynamic>.from(
+      await _post('/ai-agent/network-schema/snapshots', payload) as Map,
+    );
+  }
+
+  Future<Map<String, dynamic>> getTopologySnapshot(int snapshotId) async {
+    return Map<String, dynamic>.from(
+      await _get('/ai-agent/network-schema/snapshots/$snapshotId') as Map,
+    );
+  }
+
+  Future<Map<String, dynamic>> deleteTopologySnapshot(int snapshotId) async {
+    return Map<String, dynamic>.from(
+      await _delete('/ai-agent/network-schema/snapshots/$snapshotId') as Map,
+    );
+  }
+
+  Future<Map<String, dynamic>> diffTopologySnapshot(
+    int snapshotId, {
+    int? compareToSnapshotId,
+  }) async {
+    final q = <String, dynamic>{};
+    if (compareToSnapshotId != null) {
+      q['compare_to_snapshot_id'] = compareToSnapshotId;
+    }
+    return Map<String, dynamic>.from(
+      await _get('/ai-agent/network-schema/snapshots/$snapshotId/diff', q)
+          as Map,
+    );
+  }
+
+  Future<Map<String, dynamic>> listTopologyShares() async {
+    return Map<String, dynamic>.from(
+      await _get('/ai-agent/network-schema/shares') as Map,
+    );
+  }
+
+  Future<Map<String, dynamic>> createTopologyShare(
+    Map<String, dynamic> payload,
+  ) async {
+    return Map<String, dynamic>.from(
+      await _post('/ai-agent/network-schema/shares', payload) as Map,
+    );
+  }
+
+  Future<Map<String, dynamic>> revokeTopologyShare(int shareId) async {
+    return Map<String, dynamic>.from(
+      await _delete('/ai-agent/network-schema/shares/$shareId') as Map,
+    );
+  }
+
+  Future<Map<String, dynamic>> getPublicTopologyShare(String token) async {
+    return Map<String, dynamic>.from(
+      await _get('/public/topology-shares/$token') as Map,
+    );
+  }
+
+  Future<Map<String, dynamic>> accessPublicTopologyShare(
+    String token,
+    String password,
+  ) async {
+    return Map<String, dynamic>.from(
+      await _post('/public/topology-shares/$token/access', {
+        'password': password,
+      }) as Map,
     );
   }
 

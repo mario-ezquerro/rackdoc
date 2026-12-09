@@ -698,10 +698,19 @@ extension _NetworkHostsCrudDialogsExt on _NetworkHostsViewState {
     );
   }
 
-  Future<void> _showCreateLogicalLinkDialog() async {
+  Future<void> _showCreateLogicalLinkDialog({
+    int? initialSourceAssetId,
+    int? initialTargetAssetId,
+  }) async {
     if (_hosts.length < 2) return;
-    int srcId = _hosts.first['id'] as int;
-    int dstId = _hosts[1]['id'] as int;
+    int srcId = initialSourceAssetId ?? (_hosts.first['id'] as int);
+    int dstId = initialTargetAssetId ?? (_hosts[1]['id'] as int);
+    if (srcId == dstId && _hosts.length >= 2) {
+      dstId = _hosts.firstWhere(
+        (h) => h['id'] != srcId,
+        orElse: () => _hosts[1],
+      )['id'] as int;
+    }
     final srcIfCtrl = TextEditingController(text: 'Gi1/0/10');
     final dstIfCtrl = TextEditingController(text: 'eth0');
     final protoCtrl = TextEditingController(text: '10GbE / HTTPS / LLDP');
@@ -802,11 +811,12 @@ extension _NetworkHostsCrudDialogsExt on _NetworkHostsViewState {
   }
 
   Future<void> _showCreateConnectorDialog() async {
-    String connType = 'proxmox';
-    final nameCtrl = TextEditingController(text: 'Nuevo Conector Proxmox / Docker');
+    String connType = 'proxmox_ve';
+    final nameCtrl = TextEditingController(text: 'Nuevo Conector Proxmox / Docker / UniFi');
     final hostCtrl = TextEditingController(text: '10.20.10.25');
     final portCtrl = TextEditingController(text: '8006');
     final userCtrl = TextEditingController(text: 'root@pam');
+    final secretCtrl = TextEditingController();
 
     await showDialog<void>(
       context: context,
@@ -825,8 +835,8 @@ extension _NetworkHostsCrudDialogsExt on _NetworkHostsViewState {
                   ),
                   items: const [
                     DropdownMenuItem(
-                      value: 'proxmox',
-                      child: Text('Proxmox VE API (QEMU / LXC)'),
+                      value: 'proxmox_ve',
+                      child: Text('Proxmox VE API RO (QEMU / LXC)'),
                     ),
                     DropdownMenuItem(
                       value: 'vmware_esxi',
@@ -851,6 +861,10 @@ extension _NetworkHostsCrudDialogsExt on _NetworkHostsViewState {
                     DropdownMenuItem(
                       value: 'snmp_switch',
                       child: Text('Switch SNMPv2c/v3 (comprobación de respuesta)'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'unifi_controller',
+                      child: Text('UniFi Controller (Switches, APs & Clientes RO)'),
                     ),
                   ],
                   onChanged: (v) => setModal(() => connType = v ?? connType),
@@ -887,7 +901,15 @@ extension _NetworkHostsCrudDialogsExt on _NetworkHostsViewState {
                 TextField(
                   controller: userCtrl,
                   decoration: const InputDecoration(
-                    labelText: 'Usuario / Token / Comunidad SNMP',
+                    labelText: 'Usuario / Token ID / Comunidad SNMP',
+                  ),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: secretCtrl,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'API Secret / Password / X-API-KEY (opcional)',
                   ),
                 ),
               ],
@@ -907,6 +929,7 @@ extension _NetworkHostsCrudDialogsExt on _NetworkHostsViewState {
                   'endpoint_host': hostCtrl.text.trim(),
                   'endpoint_port': int.tryParse(portCtrl.text.trim()) ?? 8006,
                   'auth_username_or_community': userCtrl.text.trim(),
+                  'auth_secret': secretCtrl.text.trim(),
                   'linked_asset_id': _selectedHostId,
                 });
                 _rebuildState(() => _overview = res);

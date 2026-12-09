@@ -8,6 +8,300 @@ extension _NetworkHostsTechStack2dTabExt on _NetworkHostsViewState {
   // LIENZO 2D LIBRE + CAJAS CON TEXTO EN ESQUINA + ENLACES LIBRES + VENTANA FLOTANTE MOVIBLE + PANEL SETTINGS)
   // ===========================================================================
 
+  double get _stackCurrentScale =>
+      _stackTransformCtrl.value.getMaxScaleOnAxis().clamp(0.25, 2.5);
+
+  Size _stackVirtualCanvasSize(
+    BoxConstraints constraints,
+    List<Map<String, dynamic>> nodes,
+  ) {
+    final extraW = nodes.length > 8 ? (nodes.length - 8) * 28.0 : 0.0;
+    final extraH = nodes.length > 8 ? (nodes.length - 8) * 18.0 : 0.0;
+    return Size(
+      math.max(constraints.maxWidth, 1480.0 + extraW),
+      math.max(constraints.maxHeight, 880.0 + extraH),
+    );
+  }
+
+  void _zoomStackCanvas(double factor) {
+    final cur = _stackTransformCtrl.value;
+    final curScale = cur.getMaxScaleOnAxis().clamp(0.25, 2.5);
+    final nextScale = (curScale * factor).clamp(0.25, 2.5);
+    final ratio = nextScale / curScale;
+    final tx = cur.storage[12];
+    final ty = cur.storage[13];
+    final cx = _stackLastViewportSize.width > 0
+        ? _stackLastViewportSize.width / 2.0
+        : 520.0;
+    final cy = _stackLastViewportSize.height > 0
+        ? _stackLastViewportSize.height / 2.0
+        : 340.0;
+    final m = Matrix4.diagonal3Values(nextScale, nextScale, 1.0);
+    m.setTranslationRaw(cx - (cx - tx) * ratio, cy - (cy - ty) * ratio, 0.0);
+    _stackTransformCtrl.value = m;
+  }
+
+  void _fitStackCanvasToScreen(
+    double virtualW,
+    double virtualH,
+    List<Map<String, dynamic>> nodes,
+  ) {
+    if (_stackLastViewportSize.width <= 0 ||
+        _stackLastViewportSize.height <= 0) {
+      return;
+    }
+    if (nodes.isEmpty) {
+      _stackTransformCtrl.value = Matrix4.identity();
+      return;
+    }
+    final graphNodes = <TopologyGraphNode>[];
+    final positions = <String, Offset>{};
+    for (final sn in nodes) {
+      final nid = sn['id'] as int;
+      final rel = _stackNodePositions[nid] ??
+          Offset(
+            ((sn['pos_x'] as num?)?.toDouble() ?? 0.2),
+            ((sn['pos_y'] as num?)?.toDouble() ?? 0.3),
+          );
+      final sz = _stackCompactMode
+          ? const Size(134.0, 82.0)
+          : (_stackNodeSizes[nid] ??
+              Size(
+                ((sn['width_px'] as num?)?.toDouble() ?? 220.0),
+                ((sn['height_px'] as num?)?.toDouble() ?? 124.0),
+              ));
+      final left = rel.dx * virtualW;
+      final top = rel.dy * virtualH;
+      graphNodes.add(
+        TopologyGraphNode(
+          id: '$nid',
+          code: '$nid',
+          name: '$nid',
+          x: left,
+          y: top,
+          width: sz.width,
+          height: sz.height,
+        ),
+      );
+      positions['$nid'] = Offset(left, top);
+    }
+    _stackTransformCtrl.value = computeFitToScreenMatrix(
+      viewportSize: _stackLastViewportSize,
+      nodes: graphNodes,
+      positions: positions,
+      nodeSizeOf: (n) => Size(n.width, n.height),
+    );
+  }
+
+  Future<void> _showStackAutoLayoutDialog(
+    Map<String, dynamic> activeStack,
+    List<Map<String, dynamic>> nodes,
+    List<Map<String, dynamic>> edges,
+    double virtualW,
+    double virtualH,
+  ) async {
+    if (nodes.isEmpty) return;
+    final stackId = activeStack['id'] as int;
+    TopologyLayoutMode selectedMode = TopologyLayoutMode.hierarchical;
+    bool preserveManual = false;
+    double spacing = 160.0;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          backgroundColor: AppTheme.bgSecondary,
+          title: const Text(
+            'Auto-Organizar Stack 2D',
+            style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w800),
+          ),
+          content: SizedBox(
+            width: 420,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Elige el algoritmo de distribución automática:',
+                  style: TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                ),
+                const SizedBox(height: 10),
+                SegmentedButton<TopologyLayoutMode>(
+                  segments: const [
+                    ButtonSegment(
+                      value: TopologyLayoutMode.hierarchical,
+                      label: Text('Jerárquico', style: TextStyle(fontSize: 11)),
+                    ),
+                    ButtonSegment(
+                      value: TopologyLayoutMode.force,
+                      label: Text('Force', style: TextStyle(fontSize: 11)),
+                    ),
+                    ButtonSegment(
+                      value: TopologyLayoutMode.grouped,
+                      label: Text('Por Capa', style: TextStyle(fontSize: 11)),
+                    ),
+                  ],
+                  selected: {selectedMode},
+                  onSelectionChanged: (s) =>
+                      setDlg(() => selectedMode = s.first),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'Espaciado entre elementos',
+                      style: TextStyle(fontSize: 11.5),
+                    ),
+                    Text(
+                      '${spacing.round()} px',
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        fontFamily: 'monospace',
+                        color: AppTheme.accentCyan,
+                      ),
+                    ),
+                  ],
+                ),
+                Slider(
+                  min: 80,
+                  max: 260,
+                  divisions: 18,
+                  value: spacing,
+                  onChanged: (v) => setDlg(() => spacing = v),
+                ),
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text(
+                    'Mantener posiciones movidas a mano',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                  subtitle: Text(
+                    '${_stackManualNodeIds.length} nodo(s) marcados como manuales en esta sesión',
+                    style: const TextStyle(
+                      fontSize: 10.5,
+                      color: AppTheme.textMuted,
+                    ),
+                  ),
+                  value: preserveManual,
+                  onChanged: (v) => setDlg(() => preserveManual = v),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancelar'),
+            ),
+            ElevatedButton.icon(
+              onPressed: () => Navigator.of(ctx).pop(true),
+              icon: const Icon(Icons.auto_fix_high_rounded, size: 15),
+              label: const Text('Aplicar y Guardar'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    final gNodes = <TopologyGraphNode>[];
+    for (final sn in nodes) {
+      final nid = sn['id'] as int;
+      final host = Map<String, dynamic>.from((sn['host'] as Map?) ?? {});
+      final rel = _stackNodePositions[nid] ??
+          Offset(
+            ((sn['pos_x'] as num?)?.toDouble() ?? 0.2),
+            ((sn['pos_y'] as num?)?.toDouble() ?? 0.3),
+          );
+      final sz = _stackCompactMode
+          ? const Size(134.0, 82.0)
+          : (_stackNodeSizes[nid] ??
+              Size(
+                ((sn['width_px'] as num?)?.toDouble() ?? 220.0),
+                ((sn['height_px'] as num?)?.toDouble() ?? 124.0),
+              ));
+      gNodes.add(
+        TopologyGraphNode(
+          id: '$nid',
+          code: (host['code'] ?? 'N-$nid').toString(),
+          name: (sn['custom_label'] ?? host['name'] ?? '').toString(),
+          ip: (host['heartbeat_ip'] ?? '').toString(),
+          layerKey: (sn['role_layer'] ?? host['logical_layer'] ?? 'general')
+              .toString(),
+          rackCode: (host['rack_location_badge'] ?? '').toString(),
+          x: rel.dx * virtualW,
+          y: rel.dy * virtualH,
+          width: sz.width,
+          height: sz.height,
+          manuallyPositioned: _stackManualNodeIds.contains(nid),
+        ),
+      );
+    }
+
+    final gEdges = edges
+        .map(
+          (e) => TopologyGraphEdge(
+            id: '${e['id']}',
+            sourceId: '${e['source_node_id']}',
+            targetId: '${e['target_node_id']}',
+            label: '${e['protocol_label'] ?? ''}',
+          ),
+        )
+        .toList();
+
+    final layoutRes = computeTopologyLayout(
+      nodes: gNodes,
+      edges: gEdges,
+      mode: selectedMode,
+      density: _stackCompactMode
+          ? TopologyDensityMode.compactIcons
+          : TopologyDensityMode.detailedCards,
+      spacing: spacing,
+      preserveManual: preserveManual,
+    );
+
+    final targetW = math.max(virtualW, layoutRes.canvasWidth);
+    final targetH = math.max(virtualH, layoutRes.canvasHeight);
+    final batchPositions = <Map<String, dynamic>>[];
+
+    for (final sn in nodes) {
+      final nid = sn['id'] as int;
+      final pxOffset = layoutRes.nodePositions['$nid'];
+      if (pxOffset == null) continue;
+      final normX = (pxOffset.dx / targetW).clamp(0.01, 0.94).toDouble();
+      final normY = (pxOffset.dy / targetH).clamp(0.01, 0.92).toDouble();
+      _stackNodePositions[nid] = Offset(normX, normY);
+      sn['pos_x'] = normX;
+      sn['pos_y'] = normY;
+      batchPositions.add({
+        'node_id': nid,
+        'pos_x': normX,
+        'pos_y': normY,
+      });
+    }
+
+    if (!preserveManual) {
+      _stackManualNodeIds.clear();
+    }
+
+    try {
+      final res = await widget.api.batchUpdateTechStackLayout(stackId, {
+        'positions': batchPositions,
+      });
+      if (!mounted) return;
+      _rebuildState(() {
+        _overview = res;
+        _syncStackCanvasState();
+      });
+      _fitStackCanvasToScreen(targetW, targetH, nodes);
+      _showSnack('Layout del Stack actualizado (${batchPositions.length} nodos).');
+    } catch (e) {
+      _showSnack('Error al aplicar auto-layout: $e', isError: true);
+    }
+  }
+
   Map<String, dynamic> get _activeStack {
     final stacks = _techStacks;
     return stacks.firstWhere(
@@ -365,7 +659,7 @@ extension _NetworkHostsTechStack2dTabExt on _NetworkHostsViewState {
                       ),
                     ),
                   ],
-                  // Modo Mano (Pan) y Escala estilo Datacenter
+                  // Modo Mano (Pan), Zoom, Fit, Iconos y Auto-Organizar
                   OutlinedButton.icon(
                     onPressed: () => _rebuildState(
                       () => _isStackHandMode = !_isStackHandMode,
@@ -387,6 +681,107 @@ extension _NetworkHostsTechStack2dTabExt on _NetworkHostsViewState {
                         fontWeight: FontWeight.w700,
                       ),
                     ),
+                  ),
+                  OutlinedButton.icon(
+                    onPressed: () => _rebuildState(
+                      () => _stackCompactMode = !_stackCompactMode,
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 6,
+                      ),
+                      backgroundColor: _stackCompactMode
+                          ? AppTheme.accentPurple.withValues(alpha: 0.16)
+                          : null,
+                    ),
+                    icon: Icon(
+                      _stackCompactMode
+                          ? Icons.apps_rounded
+                          : Icons.view_agenda_outlined,
+                      size: 14,
+                    ),
+                    label: Text(
+                      _stackCompactMode ? 'Iconos' : 'Tarjetas',
+                      style: const TextStyle(
+                        fontSize: 10.8,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  if (widget.canEdit && activeStack.isNotEmpty)
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        final vw = math.max(
+                          _stackLastViewportSize.width,
+                          nodes.length > 8
+                              ? 1760.0 + (nodes.length - 8) * 28.0
+                              : 1480.0,
+                        );
+                        final vh = math.max(
+                          _stackLastViewportSize.height,
+                          nodes.length > 8
+                              ? 1040.0 + (nodes.length - 8) * 18.0
+                              : 880.0,
+                        );
+                        _showStackAutoLayoutDialog(
+                          activeStack,
+                          nodes,
+                          edges,
+                          vw,
+                          vh,
+                        );
+                      },
+                      style: OutlinedButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 6,
+                        ),
+                      ),
+                      icon: const Icon(
+                        Icons.auto_fix_high_rounded,
+                        size: 14,
+                        color: AppTheme.accentCyan,
+                      ),
+                      label: const Text(
+                        'Auto-Organizar',
+                        style: TextStyle(
+                          fontSize: 10.8,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  IconButton(
+                    tooltip: 'Acercar (+)',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => _zoomStackCanvas(1.2),
+                    icon: const Icon(Icons.zoom_in_rounded, size: 17),
+                  ),
+                  IconButton(
+                    tooltip: 'Alejar (-)',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => _zoomStackCanvas(0.84),
+                    icon: const Icon(Icons.zoom_out_rounded, size: 17),
+                  ),
+                  IconButton(
+                    tooltip: 'Encajar Stack en pantalla (Fit)',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () {
+                      final vw = math.max(
+                        _stackLastViewportSize.width,
+                        nodes.length > 8
+                            ? 1760.0 + (nodes.length - 8) * 28.0
+                            : 1480.0,
+                      );
+                      final vh = math.max(
+                        _stackLastViewportSize.height,
+                        nodes.length > 8
+                            ? 1040.0 + (nodes.length - 8) * 18.0
+                            : 880.0,
+                      );
+                      _fitStackCanvasToScreen(vw, vh, nodes);
+                    },
+                    icon: const Icon(Icons.fit_screen_rounded, size: 17),
                   ),
                   // Botón para mostrar/ocultar la Ventana Flotante Movible de Datos Técnicos y Gráficas
                   OutlinedButton.icon(
@@ -474,207 +869,259 @@ extension _NetworkHostsTechStack2dTabExt on _NetworkHostsViewState {
                       child: SelectionContainer.disabled(
                         child: LayoutBuilder(
                           builder: (context, constraints) {
-                          return DragTarget<String>(
-                            onWillAcceptWithDetails: (_) => widget.canEdit,
-                            onAcceptWithDetails: (details) async {
-                              final box =
-                                  _stackCanvasKey.currentContext
-                                          ?.findRenderObject()
-                                      as RenderBox?;
-                              Offset rel = const Offset(0.35, 0.35);
-                              if (box != null) {
-                                final local = box.globalToLocal(details.offset);
-                                rel = Offset(
-                                  (local.dx / box.size.width).clamp(0.02, 0.86),
-                                  (local.dy / box.size.height).clamp(
-                                    0.03,
-                                    0.84,
-                                  ),
-                                );
-                              }
-                              await _handleStackCanvasDrop(
-                                details.data,
-                                rel,
-                                activeStack['id'] as int,
-                              );
-                            },
-                            builder: (context, candidateData, rejectedData) {
-                              return MouseRegion(
-                                onHover: (event) {
-                                  if (_isLinkModeActive &&
-                                      _linkSourceNodeId != null) {
-                                    _rebuildState(() {
-                                      _linkLiveMousePos = event.localPosition;
-                                    });
-                                  }
-                                },
-                                child: GestureDetector(
-                                  behavior: HitTestBehavior.translucent,
-                                  onTap: () {
-                                    _rebuildState(() {
-                                      if (_isLinkModeActive) {
-                                        _isLinkModeActive = false;
-                                        _linkSourceNodeId = null;
-                                        _linkSourceSide = null;
-                                        _linkLiveMousePos = null;
-                                      } else {
-                                        _selectedBoxId = null;
-                                      }
-                                    });
-                                  },
+                            _stackLastViewportSize = Size(
+                              constraints.maxWidth,
+                              constraints.maxHeight,
+                            );
+                            final virtualSize =
+                                _stackVirtualCanvasSize(constraints, nodes);
+                            final virtualW = virtualSize.width;
+                            final virtualH = virtualSize.height;
+
+                            return Stack(
+                              children: [
+                                Positioned.fill(
                                   child: Container(
-                                    key: _stackCanvasKey,
-                                    width: constraints.maxWidth,
-                                    height: constraints.maxHeight,
                                     color: AppTheme.bgPrimary,
-                                    child: Stack(
-                                      clipBehavior: Clip.none,
-                                      children: [
-                                        // 0. Cuadrícula arquitectónica libre estilo Datacenter (IgnorePointer para no bloquear eventos)
-                                        Positioned.fill(
-                                          child: IgnorePointer(
-                                            child: CustomPaint(
-                                              painter:
-                                                  _StackArchitecturalGridPainter(
-                                                    scale: _stackCanvasScale,
-                                                  ),
-                                            ),
-                                          ),
-                                        ),
-                                        // 1. Cajas / Zonas seleccionables, redimensionables y arrastrables con el ratón + borrar en "X" superior izquierda
-                                        for (final zBox in _stackBoxes)
-                                          _buildStackCanvasZoneBox(
-                                            zBox: zBox,
-                                            canvasWidth: constraints.maxWidth,
-                                            canvasHeight: constraints.maxHeight,
-                                          ),
-                                        // 2. Flechas de unión multi-dirección + Flecha en vivo desde los cuadrados laterales (IgnorePointer para no tapar cajas)
-                                        if (_showStackEdges || _isLinkModeActive)
-                                          Positioned.fill(
-                                            child: IgnorePointer(
-                                              child: CustomPaint(
-                                                painter: _TechStackEdgesPainter(
-                                                  nodes: nodes,
-                                                  edges: _showStackEdges
-                                                      ? edges
-                                                      : const [],
-                                                  nodePositions:
-                                                      _stackNodePositions,
-                                                  nodeSizes: _stackNodeSizes,
-                                                  canvasSize: Size(
-                                                    constraints.maxWidth,
-                                                    constraints.maxHeight,
-                                                  ),
-                                                  liveSourceNodeId:
-                                                      _isLinkModeActive
-                                                      ? _linkSourceNodeId
-                                                      : null,
-                                                  liveSourceSide:
-                                                      _linkSourceSide,
-                                                  liveMousePos:
-                                                      _linkLiveMousePos,
-                                                  hoveredTargetNodeId:
-                                                      _hoveredSideNodeId,
-                                                  hoveredTargetSide:
-                                                      _hoveredSideName,
+                                    child: InteractiveViewer(
+                                      transformationController:
+                                          _stackTransformCtrl,
+                                      constrained: false,
+                                      boundaryMargin: const EdgeInsets.all(320),
+                                      panEnabled: _isStackHandMode,
+                                      scaleEnabled: true,
+                                      minScale: 0.25,
+                                      maxScale: 2.5,
+                                      child: DragTarget<String>(
+                                        onWillAcceptWithDetails: (_) =>
+                                            widget.canEdit,
+                                        onAcceptWithDetails: (details) async {
+                                          final box =
+                                              _stackCanvasKey.currentContext
+                                                      ?.findRenderObject()
+                                                  as RenderBox?;
+                                          Offset rel = const Offset(0.35, 0.35);
+                                          if (box != null) {
+                                            final local = box.globalToLocal(
+                                              details.offset,
+                                            );
+                                            rel = Offset(
+                                              (local.dx / box.size.width)
+                                                  .clamp(0.02, 0.86),
+                                              (local.dy / box.size.height)
+                                                  .clamp(0.03, 0.84),
+                                            );
+                                          }
+                                          await _handleStackCanvasDrop(
+                                            details.data,
+                                            rel,
+                                            activeStack['id'] as int,
+                                          );
+                                        },
+                                        builder: (
+                                          context,
+                                          candidateData,
+                                          rejectedData,
+                                        ) {
+                                          return MouseRegion(
+                                            onHover: (event) {
+                                              if (_isLinkModeActive &&
+                                                  _linkSourceNodeId != null) {
+                                                _rebuildState(() {
+                                                  _linkLiveMousePos =
+                                                      event.localPosition;
+                                                });
+                                              }
+                                            },
+                                            child: GestureDetector(
+                                              behavior:
+                                                  HitTestBehavior.translucent,
+                                              onTap: () {
+                                                _rebuildState(() {
+                                                  _pendingStackShiftSourceId =
+                                                      null;
+                                                  if (_isLinkModeActive) {
+                                                    _isLinkModeActive = false;
+                                                    _linkSourceNodeId = null;
+                                                    _linkSourceSide = null;
+                                                    _linkLiveMousePos = null;
+                                                  } else {
+                                                    _selectedBoxId = null;
+                                                  }
+                                                });
+                                              },
+                                              child: Container(
+                                                key: _stackCanvasKey,
+                                                width: virtualW,
+                                                height: virtualH,
+                                                color: AppTheme.bgPrimary,
+                                                child: Stack(
+                                                  clipBehavior: Clip.none,
+                                                  children: [
+                                                    // 0. Cuadrícula arquitectónica libre estilo Datacenter
+                                                    Positioned.fill(
+                                                      child: IgnorePointer(
+                                                        child: CustomPaint(
+                                                          painter:
+                                                              _StackArchitecturalGridPainter(
+                                                                scale:
+                                                                    _stackCanvasScale,
+                                                              ),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                    // 1. Cajas / Zonas seleccionables, redimensionables y arrastrables
+                                                    for (final zBox
+                                                        in _stackBoxes)
+                                                      _buildStackCanvasZoneBox(
+                                                        zBox: zBox,
+                                                        canvasWidth: virtualW,
+                                                        canvasHeight: virtualH,
+                                                      ),
+                                                    // 2. Flechas de unión multi-dirección + Flecha en vivo
+                                                    if (_showStackEdges ||
+                                                        _isLinkModeActive)
+                                                      Positioned.fill(
+                                                        child: IgnorePointer(
+                                                          child: CustomPaint(
+                                                            painter:
+                                                                _TechStackEdgesPainter(
+                                                                  nodes: nodes,
+                                                                  edges:
+                                                                      _showStackEdges
+                                                                          ? edges
+                                                                          : const [],
+                                                                  nodePositions:
+                                                                      _stackNodePositions,
+                                                                  nodeSizes:
+                                                                      _stackCompactMode
+                                                                          ? {
+                                                                              for (final n in nodes)
+                                                                                (n['id'] as int):
+                                                                                    const Size(134.0, 82.0),
+                                                                            }
+                                                                          : _stackNodeSizes,
+                                                                  canvasSize:
+                                                                      Size(
+                                                                        virtualW,
+                                                                        virtualH,
+                                                                      ),
+                                                                  liveSourceNodeId:
+                                                                      _isLinkModeActive
+                                                                          ? _linkSourceNodeId
+                                                                          : null,
+                                                                  liveSourceSide:
+                                                                      _linkSourceSide,
+                                                                  liveMousePos:
+                                                                      _linkLiveMousePos,
+                                                                  hoveredTargetNodeId:
+                                                                      _hoveredSideNodeId,
+                                                                  hoveredTargetSide:
+                                                                      _hoveredSideName,
+                                                                ),
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    if (_showStackEdges)
+                                                      ..._buildEdgeInteractivePills(
+                                                        nodes: nodes,
+                                                        edges: edges,
+                                                        canvasWidth: virtualW,
+                                                        canvasHeight: virtualH,
+                                                      ),
+                                                    // 3. Elementos / Nodos libremente arrastrables (1:1 compensado por escala)
+                                                    for (final sn in nodes)
+                                                      _buildDraggableStackNodeCard(
+                                                        sn: sn,
+                                                        allNodes: nodes,
+                                                        canvasWidth: virtualW,
+                                                        canvasHeight: virtualH,
+                                                      ),
+                                                  ],
                                                 ),
                                               ),
                                             ),
-                                          ),
-                                        if (_showStackEdges)
-                                          ..._buildEdgeInteractivePills(
-                                            nodes: nodes,
-                                            edges: edges,
-                                            canvasWidth: constraints.maxWidth,
-                                            canvasHeight: constraints.maxHeight,
-                                          ),
-                                        // 3. Elementos / Nodos libremente arrastrables (1:1 con ratón), redimensionables y con 4 cuadrados laterales de enlace
-                                        for (final sn in nodes)
-                                          _buildDraggableStackNodeCard(
-                                            sn: sn,
-                                            allNodes: nodes,
-                                            canvasWidth: constraints.maxWidth,
-                                            canvasHeight: constraints.maxHeight,
-                                          ),
-                                        // 4. Banner de ayuda cuando el Modo Enlazar o un cuadrado lateral está activo
-                                        if (_isLinkModeActive)
-                                          Positioned(
-                                            top: 10,
-                                            left: 16,
-                                            child: Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 12,
-                                                    vertical: 7,
-                                                  ),
-                                              decoration: BoxDecoration(
-                                                color: AppTheme.warning,
-                                                borderRadius:
-                                                    BorderRadius.circular(8),
-                                                boxShadow: const [
-                                                  BoxShadow(
-                                                    color: Colors.black26,
-                                                    blurRadius: 8,
-                                                  ),
-                                                ],
-                                              ),
-                                              child: Row(
-                                                mainAxisSize: MainAxisSize.min,
-                                                children: [
-                                                  const Icon(
-                                                    Icons.link_rounded,
-                                                    size: 16,
-                                                    color: Colors.black,
-                                                  ),
-                                                  const SizedBox(width: 6),
-                                                  Text(
-                                                    _linkSourceNodeId == null
-                                                        ? 'MODO ENLAZAR: Haz clic en un cuadrado lateral (o elemento) ORIGEN'
-                                                        : 'FLECHA DE UNIÓN ACTIVA (${_linkSourceSide?.toUpperCase() ?? "AUTO"}): Haz clic o suelta en cualquier cuadrado lateral o elemento DESTINO',
-                                                    style: const TextStyle(
-                                                      fontSize: 11,
-                                                      fontWeight:
-                                                          FontWeight.w900,
-                                                      color: Colors.black,
-                                                    ),
-                                                  ),
-                                                  const SizedBox(width: 8),
-                                                  InkWell(
-                                                    onTap: () => _rebuildState(() {
-                                                      _isLinkModeActive = false;
-                                                      _linkSourceNodeId = null;
-                                                      _linkSourceSide = null;
-                                                      _linkLiveMousePos = null;
-                                                    }),
-                                                    child: const Icon(
-                                                      Icons.close,
-                                                      size: 15,
-                                                      color: Colors.black87,
-                                                    ),
-                                                  ),
-                                                ],
-                                              ),
-                                            ),
-                                          ),
-                                      // 5. Ventana Flotante Movible con Datos Técnicos, SSH y Gráficas Prometheus Afinadas
-                                      if (_showFloatingTechWindow &&
-                                          selectedNode.isNotEmpty)
-                                        _buildFloatingTechnicalAndChartsWindow(
-                                          sn: selectedNode,
-                                          canvasWidth: constraints.maxWidth,
-                                          canvasHeight: constraints.maxHeight,
-                                        ),
-                                    ],
+                                          );
+                                        },
+                                      ),
+                                    ),
                                   ),
                                 ),
-                              ),
+                                // 4. Banner de ayuda cuando el Modo Enlazar o Shift+Clic está activo
+                                if (_isLinkModeActive ||
+                                    _pendingStackShiftSourceId != null)
+                                  Positioned(
+                                    top: 10,
+                                    left: 16,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 12,
+                                        vertical: 7,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: AppTheme.warning,
+                                        borderRadius: BorderRadius.circular(8),
+                                        boxShadow: const [
+                                          BoxShadow(
+                                            color: Colors.black26,
+                                            blurRadius: 8,
+                                          ),
+                                        ],
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          const Icon(
+                                            Icons.link_rounded,
+                                            size: 16,
+                                            color: Colors.black,
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Text(
+                                            _pendingStackShiftSourceId != null
+                                                ? 'SHIFT+CLIC ACTIVO: Haz clic en el nodo DESTINO para conectar'
+                                                : (_linkSourceNodeId == null
+                                                      ? 'MODO ENLAZAR: Haz clic en un cuadrado lateral (o elemento) ORIGEN'
+                                                      : 'FLECHA DE UNIÓN ACTIVA (${_linkSourceSide?.toUpperCase() ?? "AUTO"}): Haz clic o suelta en cualquier cuadrado lateral o elemento DESTINO'),
+                                            style: const TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w900,
+                                              color: Colors.black,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          InkWell(
+                                            onTap: () => _rebuildState(() {
+                                              _isLinkModeActive = false;
+                                              _linkSourceNodeId = null;
+                                              _linkSourceSide = null;
+                                              _linkLiveMousePos = null;
+                                              _pendingStackShiftSourceId = null;
+                                            }),
+                                            child: const Icon(
+                                              Icons.close,
+                                              size: 15,
+                                              color: Colors.black87,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                // 5. Ventana Flotante Movible con Datos Técnicos, SSH y Gráficas Prometheus Afinadas
+                                if (_showFloatingTechWindow &&
+                                    selectedNode.isNotEmpty)
+                                  _buildFloatingTechnicalAndChartsWindow(
+                                    sn: selectedNode,
+                                    canvasWidth: constraints.maxWidth,
+                                    canvasHeight: constraints.maxHeight,
+                                  ),
+                              ],
                             );
                           },
-                        );
-                        },
+                        ),
                       ),
                     ),
-                  ),
                     if (_showStackRightSettings)
                       _buildStackRightSettingsPanel(
                         activeStack: activeStack,
@@ -1332,7 +1779,8 @@ extension _NetworkHostsTechStack2dTabExt on _NetworkHostsViewState {
                   return;
                 }
                 final globalDelta =
-                    details.globalPosition - _boxDragStartGlobal!;
+                    (details.globalPosition - _boxDragStartGlobal!) /
+                    _stackCurrentScale;
                 final newLeft = (_boxDragStartPx!.dx + globalDelta.dx).clamp(
                   4.0,
                   math.max(8.0, canvasWidth - width - 4.0),
@@ -1529,8 +1977,9 @@ extension _NetworkHostsTechStack2dTabExt on _NetworkHostsViewState {
                           return;
                         }
                         final dx =
-                            details.globalPosition.dx -
-                            _boxResizeStartGlobal!.dx;
+                            (details.globalPosition.dx -
+                                _boxResizeStartGlobal!.dx) /
+                            _stackCurrentScale;
                         final nw =
                             ((_boxResizeStartRect!.width + dx) / canvasWidth)
                                 .clamp(0.10, 0.98 - px)
@@ -1587,8 +2036,9 @@ extension _NetworkHostsTechStack2dTabExt on _NetworkHostsViewState {
                           return;
                         }
                         final dy =
-                            details.globalPosition.dy -
-                            _boxResizeStartGlobal!.dy;
+                            (details.globalPosition.dy -
+                                _boxResizeStartGlobal!.dy) /
+                            _stackCurrentScale;
                         final nh =
                             ((_boxResizeStartRect!.height + dy) / canvasHeight)
                                 .clamp(0.12, 0.98 - py)
@@ -2123,12 +2573,19 @@ extension _NetworkHostsTechStack2dTabExt on _NetworkHostsViewState {
           ((sn['pos_x'] as num?)?.toDouble() ?? 0.2).clamp(0.01, 0.90),
           ((sn['pos_y'] as num?)?.toDouble() ?? 0.3).clamp(0.01, 0.88),
         );
-    final nodeSize =
-        _stackNodeSizes[nodeId] ??
-        Size(
-          ((sn['width_px'] as num?)?.toDouble() ?? 220.0).clamp(160.0, 500.0),
-          ((sn['height_px'] as num?)?.toDouble() ?? 124.0).clamp(96.0, 340.0),
-        );
+    final nodeSize = _stackCompactMode
+        ? const Size(134.0, 82.0)
+        : (_stackNodeSizes[nodeId] ??
+            Size(
+              ((sn['width_px'] as num?)?.toDouble() ?? 220.0).clamp(
+                160.0,
+                500.0,
+              ),
+              ((sn['height_px'] as num?)?.toDouble() ?? 124.0).clamp(
+                96.0,
+                340.0,
+              ),
+            ));
 
     final left = (pos.dx * canvasWidth)
         .clamp(4.0, math.max(8.0, canvasWidth - nodeSize.width - 4))
@@ -2171,6 +2628,33 @@ extension _NetworkHostsTechStack2dTabExt on _NetworkHostsViewState {
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: () async {
+                final shiftHeld = HardwareKeyboard.instance.isShiftPressed;
+                if (shiftHeld && widget.canEdit && !_isLinkModeActive) {
+                  if (_pendingStackShiftSourceId == null) {
+                    _rebuildState(() {
+                      _pendingStackShiftSourceId = nodeId;
+                      _selectedStackNodeId = nodeId;
+                    });
+                    return;
+                  } else if (_pendingStackShiftSourceId == nodeId) {
+                    _rebuildState(() => _pendingStackShiftSourceId = null);
+                    return;
+                  } else {
+                    final srcId = _pendingStackShiftSourceId!;
+                    _rebuildState(() {
+                      _pendingStackShiftSourceId = null;
+                      _selectedStackNodeId = nodeId;
+                    });
+                    await _instantConnectNodes(
+                      srcId,
+                      nodeId,
+                      allNodes,
+                      sourceSide: null,
+                      targetSide: null,
+                    );
+                    return;
+                  }
+                }
                 if (_isLinkModeActive) {
                   if (_linkSourceNodeId == null) {
                     _rebuildState(() {
@@ -2235,7 +2719,8 @@ extension _NetworkHostsTechStack2dTabExt on _NetworkHostsViewState {
                         return;
                       }
                       final globalDelta =
-                          details.globalPosition - _nodeDragStartGlobal!;
+                          (details.globalPosition - _nodeDragStartGlobal!) /
+                          _stackCurrentScale;
                       final newLeft =
                           (_nodeDragStartPx!.dx + globalDelta.dx).clamp(
                             4.0,
@@ -2263,6 +2748,7 @@ extension _NetworkHostsTechStack2dTabExt on _NetworkHostsViewState {
                   ? (_) async {
                       _nodeDragStartGlobal = null;
                       _nodeDragStartPx = null;
+                      _stackManualNodeIds.add(nodeId);
                       final finalPos = _stackNodePositions[nodeId];
                       final finalSize = _stackNodeSizes[nodeId] ?? nodeSize;
                       if (finalPos == null) return;
@@ -2300,7 +2786,66 @@ extension _NetworkHostsTechStack2dTabExt on _NetworkHostsViewState {
                     ),
                   ],
                 ),
-                child: Column(
+                child: _stackCompactMode
+                    ? Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Container(
+                                width: 8,
+                                height: 8,
+                                decoration: BoxDecoration(
+                                  color: stateCol,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 5),
+                              Icon(
+                                _layerIcon(
+                                  (sn['role_layer'] ??
+                                          host['logical_layer'] ??
+                                          '')
+                                      .toString(),
+                                ),
+                                size: 17,
+                                color: AppTheme.accentCyan,
+                              ),
+                              if (_stackManualNodeIds.contains(nodeId)) ...[
+                                const SizedBox(width: 3),
+                                const Icon(
+                                  Icons.push_pin_rounded,
+                                  size: 10,
+                                  color: AppTheme.warning,
+                                ),
+                              ],
+                            ],
+                          ),
+                          const SizedBox(height: 5),
+                          Text(
+                            '${host['code']}',
+                            style: const TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w800,
+                              color: AppTheme.textPrimary,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          Text(
+                            '${host['heartbeat_ip']}',
+                            style: const TextStyle(
+                              fontSize: 9,
+                              fontFamily: 'monospace',
+                              color: AppTheme.textSecondary,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      )
+                    : Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -2681,7 +3226,8 @@ extension _NetworkHostsTechStack2dTabExt on _NetworkHostsViewState {
                     return;
                   }
                   final delta =
-                      details.globalPosition - _nodeResizeStartGlobal!;
+                      (details.globalPosition - _nodeResizeStartGlobal!) /
+                      _stackCurrentScale;
                   final nw = (_nodeResizeStartSize!.width + delta.dx)
                       .clamp(160.0, 500.0)
                       .toDouble();

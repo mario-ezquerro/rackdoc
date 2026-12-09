@@ -157,9 +157,35 @@ extension _NetworkHostsLogicalTopologyTabExt on _NetworkHostsViewState {
                       onChanged: (v) =>
                           _rebuildState(() => _stateFilter = v ?? 'all'),
                     ),
+                    SegmentedButton<String>(
+                      style: const ButtonStyle(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      segments: const [
+                        ButtonSegment(
+                          value: 'graph',
+                          icon: Icon(Icons.hub_rounded, size: 14),
+                          label: Text(
+                            'Grafo Interactivo',
+                            style: TextStyle(fontSize: 11),
+                          ),
+                        ),
+                        ButtonSegment(
+                          value: 'cards',
+                          icon: Icon(Icons.view_agenda_outlined, size: 14),
+                          label: Text(
+                            'Tarjetas 5 Capas',
+                            style: TextStyle(fontSize: 11),
+                          ),
+                        ),
+                      ],
+                      selected: {_logicalViewMode},
+                      onSelectionChanged: (s) =>
+                          _rebuildState(() => _logicalViewMode = s.first),
+                    ),
                     if (widget.canEdit)
                       OutlinedButton.icon(
-                        onPressed: _showCreateLogicalLinkDialog,
+                        onPressed: () => _showCreateLogicalLinkDialog(),
                         icon: const Icon(Icons.add_link_rounded, size: 15),
                         label: const Text(
                           '+ Documentar Enlace Lógico',
@@ -170,89 +196,95 @@ extension _NetworkHostsLogicalTopologyTabExt on _NetworkHostsViewState {
                 ),
               ),
               Expanded(
-                child: ListView(
-                  padding: const EdgeInsets.all(14),
-                  children: [
-                    // Tarjeta visual de Topología de Enlaces Lógicos con Monitorización Integrada
-                    _buildLogicalLinksFlowBanner(allHosts),
-                    const SizedBox(height: 14),
-                    // Nodos agrupados por Capa Lógica
-                    for (final layer in layers) ...[
-                      Builder(
-                        builder: (context) {
-                          final layerHosts = filteredHosts
-                              .where((h) => h['logical_layer'] == layer.$1)
-                              .toList();
-                          if (layerHosts.isEmpty) {
-                            return const SizedBox.shrink();
-                          }
-                          return Container(
-                            margin: const EdgeInsets.only(bottom: 14),
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: AppTheme.bgSecondary,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: layer.$3.withValues(alpha: 0.35),
-                              ),
+                child: _logicalViewMode == 'graph'
+                    ? _buildLogicalTopologyGraphView(filteredHosts)
+                    : ListView(
+                        padding: const EdgeInsets.all(14),
+                        children: [
+                          // Tarjeta visual de Topología de Enlaces Lógicos con Monitorización Integrada
+                          _buildLogicalLinksFlowBanner(allHosts),
+                          const SizedBox(height: 14),
+                          // Nodos agrupados por Capa Lógica
+                          for (final layer in layers) ...[
+                            Builder(
+                              builder: (context) {
+                                final layerHosts = filteredHosts
+                                    .where((h) => h['logical_layer'] == layer.$1)
+                                    .toList();
+                                if (layerHosts.isEmpty) {
+                                  return const SizedBox.shrink();
+                                }
+                                return Container(
+                                  margin: const EdgeInsets.only(bottom: 14),
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(
+                                    color: AppTheme.bgSecondary,
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(
+                                      color: layer.$3.withValues(alpha: 0.35),
+                                    ),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Row(
+                                        children: [
+                                          Icon(
+                                            _layerIcon(layer.$1),
+                                            color: layer.$3,
+                                            size: 17,
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Text(
+                                            layer.$2,
+                                            style: TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w800,
+                                              color: layer.$3,
+                                              letterSpacing: 0.4,
+                                            ),
+                                          ),
+                                          const Spacer(),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 8,
+                                              vertical: 2,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: layer.$3.withValues(
+                                                alpha: 0.15,
+                                              ),
+                                              borderRadius: BorderRadius.circular(
+                                                10,
+                                              ),
+                                            ),
+                                            child: Text(
+                                              '${layerHosts.length} nodos',
+                                              style: TextStyle(
+                                                fontSize: 10.5,
+                                                fontWeight: FontWeight.w700,
+                                                color: layer.$3,
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 10),
+                                      Wrap(
+                                        spacing: 10,
+                                        runSpacing: 10,
+                                        children: layerHosts
+                                            .map((h) => _buildLogicalNodeCard(h))
+                                            .toList(),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              },
                             ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  children: [
-                                    Icon(
-                                      _layerIcon(layer.$1),
-                                      color: layer.$3,
-                                      size: 17,
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Text(
-                                      layer.$2,
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w800,
-                                        color: layer.$3,
-                                        letterSpacing: 0.4,
-                                      ),
-                                    ),
-                                    const Spacer(),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                        vertical: 2,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: layer.$3.withValues(alpha: 0.15),
-                                        borderRadius: BorderRadius.circular(10),
-                                      ),
-                                      child: Text(
-                                        '${layerHosts.length} nodos',
-                                        style: TextStyle(
-                                          fontSize: 10.5,
-                                          fontWeight: FontWeight.w700,
-                                          color: layer.$3,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 10),
-                                Wrap(
-                                  spacing: 10,
-                                  runSpacing: 10,
-                                  children: layerHosts
-                                      .map((h) => _buildLogicalNodeCard(h))
-                                      .toList(),
-                                ),
-                              ],
-                            ),
-                          );
-                        },
+                          ],
+                        ],
                       ),
-                    ],
-                  ],
-                ),
               ),
             ],
           ),
@@ -1062,6 +1094,169 @@ extension _NetworkHostsLogicalTopologyTabExt on _NetworkHostsViewState {
           );
         }),
       ],
+    );
+  }
+
+  String _inferHostDeviceKind(Map<String, dynamic> host) {
+    final layer = (host['logical_layer'] ?? '').toString();
+    final aclass = (host['asset_class'] ?? '').toString().toLowerCase();
+    final text =
+        '${host['code'] ?? ''} ${host['name'] ?? ''} ${host['hostname'] ?? ''}'
+            .toLowerCase();
+    if (layer == 'edge_security') {
+      return text.contains('fw') || text.contains('firewall')
+          ? 'firewall'
+          : 'router';
+    }
+    if (layer == 'network_switching') {
+      return text.contains('core') || text.contains('dist')
+          ? 'switch_core'
+          : 'switch_access';
+    }
+    if (layer == 'hypervisors_phys') return 'server';
+    if (layer == 'services_apps') {
+      if (text.contains('db') ||
+          text.contains('postgres') ||
+          text.contains('mysql') ||
+          text.contains('redis')) {
+        return 'database';
+      }
+      return 'firewall';
+    }
+    if (aclass == 'floor_endpoint' || aclass == 'other_machine') {
+      if (text.contains('printer') || text.contains('impresora')) {
+        return 'printer';
+      }
+      if (text.contains('wifi') || text.contains('u6-')) return 'wifi';
+      return 'pc';
+    }
+    return 'vm';
+  }
+
+  Widget _buildLogicalTopologyGraphView(List<Map<String, dynamic>> hosts) {
+    if (hosts.isEmpty) {
+      return const Center(
+        child: Text(
+          'No hay hosts visibles con los filtros actuales.',
+          style: TextStyle(color: AppTheme.textMuted),
+        ),
+      );
+    }
+
+    final visibleIds = <String>{};
+    final graphNodes = <TopologyGraphNode>[];
+    for (int i = 0; i < hosts.length; i++) {
+      final h = hosts[i];
+      final idStr = '${h['id']}';
+      visibleIds.add(idStr);
+      final manualPos = _logicalManualPositions[idStr];
+      final st = (h['nagios_host_state'] as String?) ?? 'UP';
+      final statusStr = st == 'DOWN'
+          ? 'offline'
+          : (st == 'UP' ? 'online' : 'warning');
+      final colorHex = st == 'DOWN'
+          ? '#EF4444'
+          : (st == 'UNREACHABLE' || st == 'MAINTENANCE'
+                ? '#F59E0B'
+                : '#10B981');
+
+      graphNodes.add(
+        TopologyGraphNode(
+          id: idStr,
+          code: '${h['code'] ?? idStr}',
+          name: '${h['name'] ?? ''}',
+          ip: '${h['heartbeat_ip'] ?? ''}',
+          subtitle: '${h['rack_location_badge'] ?? ''}',
+          layerKey: '${h['logical_layer'] ?? 'vms_containers'}',
+          deviceKind: _inferHostDeviceKind(h),
+          rackCode: '${h['rack_location_badge'] ?? ''}',
+          status: statusStr,
+          colorHex: colorHex,
+          x: manualPos?.dx ?? (80.0 + (i % 6) * 180.0),
+          y: manualPos?.dy ?? (80.0 + (i ~/ 6) * 130.0),
+          manuallyPositioned: manualPos != null,
+          raw: h,
+        ),
+      );
+    }
+
+    final graphEdges = <TopologyGraphEdge>[];
+    for (final lnk in _logicalLinks) {
+      final sId = '${lnk['source_asset_id']}';
+      final tId = '${lnk['target_asset_id']}';
+      if (!visibleIds.contains(sId) || !visibleIds.contains(tId)) continue;
+      final st = (lnk['status'] as String?) ?? 'UP';
+      final isDown = st == 'DOWN';
+      final isAuto = lnk['auto_discovered'] == true;
+      graphEdges.add(
+        TopologyGraphEdge(
+          id: 'LL_${lnk['id']}',
+          sourceId: sId,
+          targetId: tId,
+          label: '${lnk['protocol_label'] ?? ''}',
+          detail:
+              '${lnk['source_interface'] ?? ''} ⇄ ${lnk['target_interface'] ?? ''}',
+          edgeKind: isAuto ? 'passive_ro_discovered' : 'logical_confirmed',
+          colorHex: isDown ? '#EF4444' : (isAuto ? '#06B6D4' : '#10B981'),
+          dashed: isAuto,
+          style: isAuto ? 'dotted' : 'medium',
+          raw: lnk,
+        ),
+      );
+    }
+
+    return TopologyGraphCanvas(
+      nodes: graphNodes,
+      edges: graphEdges,
+      layoutMode: _logicalLayoutMode,
+      densityMode: _logicalDensityMode,
+      spacing: _logicalSpacing,
+      layoutRevision: _logicalLayoutRevision,
+      selectedNodeId: _selectedHostId?.toString(),
+      selectedEdgeId: _selectedLogicalEdgeId,
+      darkTheme: true,
+      canDragNodes: true,
+      canEditLinks: widget.canEdit,
+      onNodeSelected: (nid) {
+        final parsed = nid != null ? int.tryParse(nid) : null;
+        _rebuildState(() => _selectedHostId = parsed);
+        if (parsed != null) {
+          _loadHostTelemetry(parsed);
+        }
+      },
+      onEdgeSelected: (eid) => _rebuildState(() => _selectedLogicalEdgeId = eid),
+      onNodeDragged: (nid, offset) {
+        _rebuildState(() => _logicalManualPositions[nid] = offset);
+      },
+      onLayoutModeChanged: (mode) {
+        _rebuildState(() => _logicalLayoutMode = mode);
+      },
+      onDensityModeChanged: (density) {
+        _rebuildState(() => _logicalDensityMode = density);
+      },
+      onSpacingChanged: (sp) {
+        _rebuildState(() => _logicalSpacing = sp);
+      },
+      onRearrangeRequested: (preserveManual) {
+        _rebuildState(() {
+          if (!preserveManual) {
+            _logicalManualPositions.clear();
+          }
+          _logicalLayoutRevision++;
+        });
+      },
+      onQuickLinkNodes: widget.canEdit
+          ? (srcId, dstId) {
+              final s = int.tryParse(srcId);
+              final d = int.tryParse(dstId);
+              if (s != null && d != null && s != d) {
+                _showCreateLogicalLinkDialog(
+                  initialSourceAssetId: s,
+                  initialTargetAssetId: d,
+                );
+              }
+            }
+          : null,
     );
   }
 

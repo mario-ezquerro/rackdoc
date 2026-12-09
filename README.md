@@ -1,10 +1,10 @@
 # 🗄️ RackDoc8 — Visual Datacenter, 42U Rack Editor, CMDB Multi-IP, CertScope & SRE Telemetry (DCIM)
 
-**RackDoc8 (`v1.4.0`)** es una plataforma integral de gestión visual de centros de datos (**DCIM**), **CMDB Multi-IP con control anti-colisiones**, **Auditoría de Certificados X.509 (`CertScope`)**, **Topología Lógica / Stack Tecnológico 2D**, **Centro de Operaciones y Alarmas SRE**, **Agente IA Analista y Autodocumentador Solo-Lectura (`Ollama Local` + `MCP`)** y **Telemetría Real (Heartbeat + Nagios + SNMP + Prometheus + OpenTelemetry)** desarrollada con **Flutter Web** (Canvas 2D interactivo estilo CAD + selección global de texto), **FastAPI (Python 3.12)**, **SQLAlchemy 2.0 + Alembic**, **SQLite WAL**, **Active Directory / LDAP (`ldap3`)**, **Prometheus TSDB**, **Ollama** y **Docker Compose**.
+**RackDoc8 (`v1.5.0`)** es una plataforma integral de gestión visual de centros de datos (**DCIM**), **CMDB Multi-IP con control anti-colisiones**, **Auditoría de Certificados X.509 (`CertScope`)**, **Motor Topológico v4 Multi-Perspectiva (L2 Física, L3 Subredes, Workloads y Servicios/SRE)**, **Centro de Operaciones y Alarmas SRE**, **Agente IA Analista y Autodocumentador Solo-Lectura (`Ollama Local` + `MCP`)** y **Telemetría Real (Heartbeat + Nagios + SNMP + Prometheus + OpenTelemetry)** desarrollada con **Flutter Web** (WasmGC `dart2wasm` + Canvas 2D interactivo estilo CAD + selección global de texto), **FastAPI (Python 3.12)**, **SQLAlchemy 2.0 + Alembic**, **SQLite WAL**, **Active Directory / LDAP (`ldap3`)**, **Prometheus TSDB**, **Ollama** y **Docker Compose**.
 
-Diseñada para operar sobre **infraestructura real**: las sondas de red, los chequeos de servicio, el descubrimiento pasivo solo-lectura (`SSH`/`WinRM` + `SNMP IF-MIB/LLDP-MIB`), la negociación TLS, la autenticación LDAP/AD, la exposición Prometheus y el inventario parten siempre de una medida o de un dato introducido, nunca de valores inventados.
+Diseñada para operar sobre **infraestructura real**: las sondas de red, los chequeos de servicio, el descubrimiento pasivo solo-lectura (`SSH`/`WinRM` + `SNMP IF-MIB/LLDP-MIB/IP-MIB/BRIDGE-MIB/TCP-MIB`), los conectores RO (`Proxmox VE`, `Docker Engine`, `UniFi Controller`), la negociación TLS, la autenticación LDAP/AD, la exposición Prometheus y el inventario parten siempre de una medida o de un dato introducido, nunca de valores inventados.
 
-> **Antes de nada, revisa [⚠️ Estado de implementación](#️-estado-de-implementación).** La sincronización remota de conectores propietarios distintos de SNMP/Prometheus (`proxmox_ve`, `vmware_vsphere`, `kubernetes`) y el despacho por webhook en `8. Alarmas SRE` (donde hoy opera SMTP real) son parciales y se documentan ahí con exactitud.
+> **Consulta [⚠️ Estado de implementación](#️-estado-de-implementación) y la [Guía del Motor Topológico v4 (`docs/TOPOLOGY_V4_ENGINE.md`)](docs/TOPOLOGY_V4_ENGINE.md)** para ver el alcance exacto de cada conector y las capacidades solo-lectura.
 
 ---
 
@@ -109,13 +109,13 @@ Cabecera adaptativa de ancho completo y **4 pestañas especializadas**:
 
 ---
 
-### 10. ✨ `10. Agente IA (Solo-Lectura)` — Autodocumentación, Esquemas 2D, SPOFs, FinOps, Descubrimiento Pasivo RO y MCP
+### 10. ✨ `10. Agente IA (Solo-Lectura)` — Autodocumentación, Motor Topológico v4, SPOFs, FinOps, Descubrimiento Pasivo RO y MCP
 Opera bajo un **Triple Candado Solo-Lectura** (`Zero-Touch` hacia la red + sanitizador de secretos + `Human-in-the-Loop` sobre la CMDB), apoyado por defecto en **`rackdoc-ollama` (`qwen2.5:7b` local On-Premise)** o conmutable desde `9. Administración` a proveedores externos cifrados con Fernet (`OpenAI-compatible`, `Gemini`, `Anthropic`):
 1. **`1. Autodocumentación & Runbooks`**: genera dossiers técnicos en Markdown (`.md` descargable) + diagramas `Mermaid` por CPD, Sede, Rack, Stack o Host.
-2. **`2. Esquemas de Red 2D (IA)`**: lienzo CAD interactivo en **5 capas** que combina cableado físico, virtualización, enlaces lógicos y flujos descubiertos pasivamente en modo RO, con exportación directa a **`.DRAWIO` (Visio)**, **`.DIA`**, **`.PNG` (2x)**, **`.PDF` (A4)**, **`.SVG`**, **`.CSV`** y publicación en 1 clic hacia **`4. Red & Host`**.
+2. **`2. Esquemas de Red 2D (Motor v4)`**: lienzo interactivo multi-perspectiva (**`Global`** | **`L2 Física`** | **`L3 Subredes`** | **`Workloads`** | **`Servicios/SRE`**) con layouts **Jerárquico/Baricéntrico**, **Force-Directed**, **Agrupado**, **Anillo L2 (Tarjan)** y **Manual**; modos `Iconos Compactos` / `Tarjetas`, colapso C4 por contenedor (`N1..N4`), Handle Picking anti-obstáculos (`ObstacleGrid` + Liang-Barsky), coloreado por **velocidad L2 / *mismatch***, trazado salto-a-salto, zoom semántico **LOD**, overrides persistentes, **Snapshots con auditoría de Drift**, **enlaces públicos RO (`?share_topo=...`)**, exportación **`.DRAWIO`**, **`.DIA`**, **`.PNG` (2x)**, **`.PDF` (A4)**, **`.SVG`**, **`.CSV`** y publicación con 1 clic en **`4. Red & Host`**.
 3. **`3. SPOFs, SRE & FinOps`**: detección determinista de puntos únicos de fallo (hipervisor, bastidor, energía), activos críticos sin guardia SRE, certificados por caducar y análisis de capacidad/sobredimensionamiento contra **Prometheus TSDB**.
 4. **`4. Copiloto Solo-Lectura`** y **`5. Borradores CMDB`** aplicables con 1 clic.
-5. **`6. Descubrimiento Pasivo RO`**: auditoría en memoria sin escritura remota por **SSH Linux / WinRM Windows** (puertos escuchando, conexiones TCP entre máquinas y contenedores Docker) + **Walk SNMP `IF-MIB` + `LLDP-MIB`** sobre switches, además del **Servidor MCP Oficial (`backend/mcp_server/rackdoc_mcp.py`)**.
+5. **`6. Descubrimiento Pasivo RO`**: auditoría en memoria sin escritura remota por **SSH Linux / WinRM Windows**, **Walk SNMP extendido (`IF-MIB`, `LLDP-MIB`, `IP-MIB`, `BRIDGE-MIB` `closest_ports` y `TCP-MIB`)**, catálogo de servicios **IT + OT/Industrial** y **Servidor MCP Oficial (`backend/mcp_server/rackdoc_mcp.py`)**.
 
 ---
 
@@ -123,18 +123,19 @@ Opera bajo un **Triple Candado Solo-Lectura** (`Zero-Touch` hacia la red + sanit
 
 RackDoc no inventa medidas: las sondas, los chequeos de servicio, la autenticación LDAP/AD y las métricas que publica salen siempre de una comprobación real o de un dato introducido a mano. Detalle de alcance actual:
 
-### 1. Inventario de bocas por SNMP (`IF-MIB` / `LLDP-MIB`)
-- **En `10. Agente IA (RO) -> 6. Descubrimiento Pasivo RO` (`POST /api/v1/ai-agent/passive-discovery/snmp-walk`)**: recorre **`IF-MIB` y `LLDP-MIB`** en modo lectura (`GetNextRequest` ASN.1/BER nativo) y vuelca bocas, velocidades, MACs y vecinos LLDP a `switch_snmp_ports` y `network_logical_links` tras aprobación humana (`editor`/`admin`).
-- **En `4. Red & Host` (`POST /api/v1/network-hosts/snmp-discover`)**: realiza la comprobación rápida de un único OID (`sysDescr`) para dar de alta el switch en la CMDB sin recorrer aún las tablas de bocas desde esa pestaña.
+### 1. Inventario SNMP y Resolución FDB (`IF-MIB` / `LLDP-MIB` / `IP-MIB` / `BRIDGE-MIB` / `TCP-MIB`)
+- **En `10. Agente IA (RO) -> 6. Descubrimiento Pasivo RO` (`POST /api/v1/ai-agent/passive-discovery/snmp-walk`)**: recorre `IF-MIB`, `LLDP-MIB`, tablas ARP (`IP-MIB`), tablas MAC FDB (`BRIDGE-MIB`) y sockets en escucha (`TCP-MIB`) en modo lectura, aplica resolución global `closest_ports` multi-switch y vuelca bocas/enlaces tras aprobación humana (`editor`/`admin`).
+- **En `4. Red & Host` (`POST /api/v1/network-hosts/snmp-discover`)**: realiza la comprobación rápida de `sysDescr` para dar de alta y validar switches.
 
-### 2. Sincronización de Conectores de Infraestructura y Webhooks en Alarmas SRE — parcial
-- **`snmp_switch`** y exporters de **Prometheus (`node_exporter`, `windows_exporter`, `haproxy_stats`)**: operativos y raspados cada 15 s por `rackdoc-prometheus`.
-- **Otros conectores (`proxmox_ve`, `vmware_vsphere`, `docker_engine`, `kubernetes`, BBDD)**: actúan hoy como fichas de inventario documental (`last_sync_status = "never"`).
+### 2. Conectores de Infraestructura y Webhooks
+- **Operativos en modo Solo-Lectura / Prometheus**: **`snmp_switch`**, **`proxmox_ve`** (`/api2/json/cluster/resources`), **`docker_engine`** (`/containers/json?all=1`), **`unifi_controller`** (`/api/s/{site}/stat/device` + `stat/sta`) y exporters de **Prometheus (`node_exporter`, `windows_exporter`, `haproxy_stats`, etc.)**.
+- **Pendientes de integración remota directa (`last_sync_status = "never"`)**: conectores propietarios `vmware_vsphere`, `hyperv`, `kvm_libvirt`, `xcpng`, `kubernetes` y consultas directas a motores BBDD.
 - **Transporte de avisos**: el envío por **correo SMTP es 100% real** tanto en `8. Alarmas SRE` como en `7. CertScope`; los webhooks HTTP están implementados en `7. CertScope` y pendientes de conectar en la ruta de `8. Alarmas SRE`.
 
 ---
 
-## 🤖 Guías de Automatización (`cURL`, `Ansible`, `Puppet`, `Prometheus`, `Ollama` y `MCP`)
+## 🤖 Guías de Automatización y Topología (`v1.5.0`)
+- 👉 **[Guía del Motor Topológico v4: 4 Perspectivas, C4 Zoom, LOD, FDB `closest_ports`, Snapshots/Drift y Compartición RO — `docs/TOPOLOGY_V4_ENGINE.md`](docs/TOPOLOGY_V4_ENGINE.md)**
 - 👉 **[Guía del Agente IA Solo-Lectura, Esquemas 2D, Descubrimiento Pasivo y Servidor MCP — `docs/AI_READONLY_AGENT_OLLAMA_MCP.md`](docs/AI_READONLY_AGENT_OLLAMA_MCP.md)**
 - 👉 **[Guía de Alta Automática vía API REST (`cURL`, `Ansible` y `Puppet`) — `docs/API_ONBOARDING_CURL_ANSIBLE_PUPPET.md`](docs/API_ONBOARDING_CURL_ANSIBLE_PUPPET.md)**
 - 👉 **[Guía Maestra de Monitorización Prometheus, Webhooks Ansible y Agentes IA — `docs/AUTOMATION_ANSIBLE_PROMETHEUS_AGENTS.md`](docs/AUTOMATION_ANSIBLE_PROMETHEUS_AGENTS.md)**
@@ -181,37 +182,38 @@ flutter test
 ```text
 rackdoc/
 ├── .env.example                        # Variables de entorno por defecto
-├── VERSION                             # Versión canónica del sistema (1.3.1)
-├── docker-compose.yml                  # Orquestación de 3 contenedores (backend :8180, frontend :8181, prometheus :9090)
+├── VERSION                             # Versión canónica del sistema (1.5.0)
+├── docker-compose.yml                  # Orquestación de 4 contenedores (backend :8180, frontend :8181, prometheus :9090, ollama :11434)
 ├── ARCHITECTURE.md                     # Arquitectura técnica detallada, flujo de datos y modelo SQL
-├── docs/                               # Guías operativas Ansible/Puppet/cURL/Prometheus y capturas
+├── docs/                               # Guías operativas (TOPOLOGY_V4_ENGINE, AI_READONLY_AGENT_OLLAMA_MCP, Ansible/Puppet/Prometheus)
 ├── backend/                            # API REST en Python 3.12 + FastAPI + SQLAlchemy 2.0 + Alembic + ldap3
-│   ├── alembic/                        # Migraciones versionadas del esquema SQL (31 tablas)
+│   ├── alembic/                        # Migraciones versionadas del esquema SQL (head c4d82e5f1a23)
 │   ├── tools/escaneo_atributos_orm.py  # Verificador AST estático de columnas y relaciones SQLAlchemy
 │   ├── tests/                          # Suite pytest sobre base de datos temporal aislada
 │   └── app/
 │       ├── main.py                     # Ensamblaje FastAPI, ciclo de vida, CORS y OpenAPI 3.1.0 (/api/v1)
 │       ├── database.py                 # Motor SQLite WAL / SQLAlchemy y gestión de sesiones
 │       ├── security.py                 # Hashing bcrypt+SHA256, tokens JWT y matriz RBAC de 4 roles
-│       ├── models.py                   # 31 modelos ORM SQLAlchemy
-│       ├── schemas.py                  # 70 esquemas de validación Pydantic v2
-│       ├── routers/                    # 11 routers por dominio (auth/AD, locations, racks, cmdb, network_hosts, certscope, automation, reports...)
-│       └── services/                   # Lógica de negocio (cmdb_service, network_host_service, certscope_service, monitor, excel_export)
-└── frontend/                           # Aplicación interactiva modular en Flutter Web
-    ├── test/widget_test.dart           # Tests de interfaz (Login Gate, SelectionArea) y matriz RBAC
+│       ├── models.py                   # Modelos ORM SQLAlchemy (incl. TopologyOverride, TopologySnapshot, TopologyShareLink)
+│       ├── schemas.py                  # Esquemas de validación Pydantic v2
+│       ├── routers/                    # Routers por dominio (auth/AD, locations, racks, cmdb, network_hosts, ai_agent, certscope...)
+│       └── services/                   # Lógica de negocio y Motor Topológico v4 (ai_network_schema_service, topology_snapshot_service, infra_connectors_service, service_catalog...)
+└── frontend/                           # Aplicación interactiva modular en Flutter Web (WasmGC)
+    ├── test/                           # Tests de motor topológico (topology_graph_engine_test.dart) e interfaz/RBAC (widget_test.dart)
     └── lib/
-        ├── main.dart                   # Shell principal, navegación de 9 módulos, Login Gate y Modo Kiosco
+        ├── main.dart                   # Shell principal, puerta pública ?share_topo=, Login Gate y Modo Kiosco
         ├── core/                       # Cliente HTTP REST (/api/v1), paleta visual y utilidades Web/IO
         ├── models/                     # Modelos tipados de dominio (datacenter_models.dart)
-        ├── shared/widgets/             # Explorador de activos CMDB y exportador vectorial de diagramas
+        ├── shared/widgets/             # Motor topológico v4 (topology_graph_engine.dart, topology_graph_canvas.dart), explorador CMDB y exportador de diagramas
         └── features/
             ├── locations/              # 1. Mapa OpenStreetMap y planos personalizados
             ├── datacenter/             # 2. Planta 2D (dividido en sections/ y widgets/)
             ├── rack_editor/            # 3. Rack Editor 42U Front/Back (dividido en sections/ y widgets/)
-            ├── network_hosts/          # 4. Red & Host (dividido en tabs/, sre_alarms/, dialogs/ y widgets/)
+            ├── network_hosts/          # 4. Red & Host (Stacks 2D con InteractiveViewer, Topología Lógica Grafo/5 Capas, Nagios, SNMP, Prometheus)
             ├── dashboard/              # 5. Dashboard Hierro, Patch Panels y Excel
             ├── cmdb/                   # 6. CMDB Multi-IP, Deep IP Probe e IPAM (dividido en tabs/)
             ├── certscope/              # 7. CertScope auditoría X.509 SSL/TLS
             ├── sre_alarms/             # 8. Alarmas SRE (vista dedicada SreAlarmsView + 5 columnas)
-            └── admin/                  # 9. Administración (Usuarios locales, AD/LDAP real y RBAC)
+            ├── admin/                  # 9. Administración (Usuarios locales, AD/LDAP real y RBAC)
+            └── ai_agent/               # 10. Agente IA RO, Motor Topológico v4, Descubrimiento Pasivo RO y PublicTopologyShareView
 ```

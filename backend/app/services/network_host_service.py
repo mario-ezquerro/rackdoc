@@ -103,6 +103,7 @@ TIPOS_PUBLICADOS_A_PROMETHEUS = (
 
 CONNECTOR_TYPE_LABELS: Dict[str, str] = {
     "snmp_switch": "Switch / Router / Firewall SNMP (comprobación de respuesta)",
+    "unifi_controller": "Controlador UniFi Network (Switches, APs & Clientes RO)",
     "proxmox_ve": "Hipervisor Proxmox VE (API :8006 + QEMU/LXC)",
     "vmware_vsphere": "Hipervisor VMware ESXi / vCenter (API :443)",
     "hyperv": "Hipervisor Microsoft Hyper-V (WinRM / Exporter)",

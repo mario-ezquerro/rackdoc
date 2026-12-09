@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..models import AiGeneratedDocument, AiPassiveDiscoverySnapshot, User
-from ..routers._common import ai_readonly_router, api_router
+from ..routers._common import ai_readonly_router, api_router, public_router
 from ..schemas import (
     AiAgentSettingsUpdateInput,
     AiGenerateDocumentInput,
@@ -22,11 +22,35 @@ from ..schemas import (
     AiPassiveSnmpWalkInput,
     AiPublishNetworkSchemaInput,
     AiReadonlyChatInput,
+    TopologyAiInferInput,
+    TopologyLinkOverrideInput,
+    TopologyNodeOverrideInput,
+    TopologyRearrangeInput,
+    TopologySavePositionsInput,
+    TopologyShareAccessInput,
+    TopologyShareCreateInput,
+    TopologySnapshotCreateInput,
 )
 from ..security import get_current_user, require_role
 from ..services.ai_network_schema_service import (
     build_analyzed_network_schema,
+    infer_topology_with_ai_async,
     publish_analyzed_schema_to_tech_stack,
+    rearrange_topology_layout,
+    save_topology_node_positions,
+    upsert_topology_link_override,
+    upsert_topology_node_override,
+)
+from ..services.topology_snapshot_service import (
+    create_topology_share,
+    create_topology_snapshot,
+    delete_topology_snapshot,
+    diff_topology_snapshots,
+    get_public_topology_share,
+    get_topology_snapshot,
+    list_topology_shares,
+    list_topology_snapshots,
+    revoke_topology_share,
 )
 from ..services.passive_discovery_service import (
     apply_passive_snapshot_to_topology,
@@ -178,18 +202,29 @@ def get_ai_agent_overview_endpoint(
 @api_router.get(
     "/ai-agent/network-schema",
     tags=["AI Agent Read-Only & Auto-Documenter (Ollama + MCP)"],
-    summary="Esquema Visual 2D en 5 Capas generado según los análisis (Racks + CMDB + SPOFs + Descubrimiento Pasivo RO)",
+    summary="Esquema Visual 2D en 4 Perspectivas / 5 Capas (Racks + CMDB + SPOFs + Descubrimiento Pasivo RO)",
 )
 def get_ai_analyzed_network_schema_endpoint(
     scope_type: str = Query(default="global_cpd"),
     scope_target_id: Optional[int] = Query(default=None),
+    view_mode: str = Query(default="overview"),
+    layout_mode: str = Query(default="hierarchical"),
+    collapse_endpoints: bool = Query(default=True),
+    expanded_groups: str = Query(default=""),
+    spacing: float = Query(default=150.0),
     db: Session = Depends(get_db),
 ):
     try:
+        expanded_set = {x.strip() for x in (expanded_groups or "").split(",") if x.strip()}
         return build_analyzed_network_schema(
             db=db,
             scope_type=scope_type,
             scope_target_id=scope_target_id,
+            layout_mode=layout_mode,
+            collapse_endpoints=collapse_endpoints,
+            expanded_groups=expanded_set,
+            spacing=spacing,
+            view_mode=view_mode,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -216,6 +251,272 @@ def publish_ai_network_schema_endpoint(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+
+@api_router.put(
+    "/ai-agent/network-schema/positions",
+    tags=["AI Agent Read-Only & Auto-Documenter (Ollama + MCP)"],
+    summary="Guardar posiciones manuales de nodos arrastrados en el mapa de red 2D (rol editor+)",
+)
+def save_ai_network_schema_positions_endpoint(
+    payload: TopologySavePositionsInput,
+    user: User = Depends(require_role("editor")),
+    db: Session = Depends(get_db),
+):
+    return save_topology_node_positions(
+        db=db,
+        scope_type=payload.scope_type,
+        scope_target_id=payload.scope_target_id,
+        positions=[p.model_dump() for p in payload.positions],
+        updated_by=user.username or "editor",
+    )
+
+
+@api_router.post(
+    "/ai-agent/network-schema/rearrange",
+    tags=["AI Agent Read-Only & Auto-Documenter (Ollama + MCP)"],
+    summary="Reorganizar automáticamente el mapa de red 2D (rol editor+)",
+)
+def rearrange_ai_network_schema_endpoint(
+    payload: TopologyRearrangeInput,
+    user: User = Depends(require_role("editor")),
+    db: Session = Depends(get_db),
+):
+    return rearrange_topology_layout(
+        db=db,
+        scope_type=payload.scope_type,
+        scope_target_id=payload.scope_target_id,
+        preserve_manual=payload.preserve_manual,
+        layout_mode=payload.layout_mode,
+        collapse_endpoints=payload.collapse_endpoints,
+        spacing=payload.spacing,
+    )
+
+
+@api_router.put(
+    "/ai-agent/network-schema/node-override",
+    tags=["AI Agent Read-Only & Auto-Documenter (Ollama + MCP)"],
+    summary="Guardar o restaurar correcciones persistentes de tipo, capa o etiqueta de un nodo (rol editor+)",
+)
+def upsert_ai_network_schema_node_override_endpoint(
+    payload: TopologyNodeOverrideInput,
+    user: User = Depends(require_role("editor")),
+    db: Session = Depends(get_db),
+):
+    try:
+        return upsert_topology_node_override(
+            db=db,
+            node_id=payload.node_id,
+            layer_key=payload.layer_key,
+            device_kind=payload.device_kind,
+            custom_label=payload.custom_label,
+            reset=payload.reset,
+            updated_by=user.username or "editor",
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@api_router.post(
+    "/ai-agent/network-schema/link-override",
+    tags=["AI Agent Read-Only & Auto-Documenter (Ollama + MCP)"],
+    summary="Añadir, suprimir o restaurar enlaces persistentes del mapa de red 2D (rol editor+)",
+)
+def upsert_ai_network_schema_link_override_endpoint(
+    payload: TopologyLinkOverrideInput,
+    user: User = Depends(require_role("editor")),
+    db: Session = Depends(get_db),
+):
+    try:
+        return upsert_topology_link_override(
+            db=db,
+            source_id=payload.source_id,
+            target_id=payload.target_id,
+            action=payload.action,
+            label=payload.label,
+            style=payload.style,
+            updated_by=user.username or "editor",
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@api_router.post(
+    "/ai-agent/network-schema/ai-infer",
+    tags=["AI Agent Read-Only & Auto-Documenter (Ollama + MCP)"],
+    summary="Inferir correcciones de roles y enlaces mediante IA/evidencia pasiva respetando overrides (rol editor+)",
+)
+async def infer_ai_network_schema_endpoint(
+    payload: TopologyAiInferInput,
+    user: User = Depends(require_role("editor")),
+    db: Session = Depends(get_db),
+):
+    return await infer_topology_with_ai_async(
+        db=db,
+        scope_type=payload.scope_type,
+        scope_target_id=payload.scope_target_id,
+        apply_directly=payload.apply_directly,
+        updated_by=user.username or "editor",
+    )
+
+
+@api_router.get(
+    "/ai-agent/network-schema/snapshots",
+    tags=["AI Agent Read-Only & Auto-Documenter (Ollama + MCP)"],
+    summary="Listar instantáneas fechadas de topología 2D",
+)
+def list_topology_snapshots_endpoint(
+    scope_type: Optional[str] = Query(default=None),
+    db: Session = Depends(get_db),
+):
+    return {"snapshots": list_topology_snapshots(db=db, scope_type=scope_type)}
+
+
+@api_router.post(
+    "/ai-agent/network-schema/snapshots",
+    tags=["AI Agent Read-Only & Auto-Documenter (Ollama + MCP)"],
+    summary="Congelar un snapshot histórico inmutable de la topología 2D (rol editor+)",
+)
+def create_topology_snapshot_endpoint(
+    payload: TopologySnapshotCreateInput,
+    user: User = Depends(require_role("editor")),
+    db: Session = Depends(get_db),
+):
+    return {
+        "snapshot": create_topology_snapshot(
+            db=db,
+            scope_type=payload.scope_type,
+            scope_target_id=payload.scope_target_id,
+            view_mode=payload.view_mode,
+            name=payload.name,
+            notes=payload.notes,
+            created_by=user.username or "editor",
+        )
+    }
+
+
+@api_router.get(
+    "/ai-agent/network-schema/snapshots/{snapshot_id}",
+    tags=["AI Agent Read-Only & Auto-Documenter (Ollama + MCP)"],
+    summary="Consultar el esquema completo congelado de un snapshot topológico",
+)
+def get_topology_snapshot_endpoint(
+    snapshot_id: int,
+    db: Session = Depends(get_db),
+):
+    return {"snapshot": get_topology_snapshot(db=db, snapshot_id=snapshot_id)}
+
+
+@api_router.delete(
+    "/ai-agent/network-schema/snapshots/{snapshot_id}",
+    tags=["AI Agent Read-Only & Auto-Documenter (Ollama + MCP)"],
+    summary="Eliminar un snapshot topológico (rol editor+)",
+)
+def delete_topology_snapshot_endpoint(
+    snapshot_id: int,
+    user: User = Depends(require_role("editor")),
+    db: Session = Depends(get_db),
+):
+    return delete_topology_snapshot(db=db, snapshot_id=snapshot_id)
+
+
+@api_router.get(
+    "/ai-agent/network-schema/snapshots/{snapshot_id}/diff",
+    tags=["AI Agent Read-Only & Auto-Documenter (Ollama + MCP)"],
+    summary="Calcular drift (altas, bajas, cambios de puertos/estado) entre un snapshot y otro o el estado vivo",
+)
+def diff_topology_snapshot_endpoint(
+    snapshot_id: int,
+    compare_to_snapshot_id: Optional[int] = Query(default=None),
+    db: Session = Depends(get_db),
+):
+    return diff_topology_snapshots(
+        db=db,
+        base_snapshot_id=snapshot_id,
+        compare_to_snapshot_id=compare_to_snapshot_id,
+    )
+
+
+@api_router.get(
+    "/ai-agent/network-schema/shares",
+    tags=["AI Agent Read-Only & Auto-Documenter (Ollama + MCP)"],
+    summary="Listar enlaces compartidos solo-lectura de topología (rol editor+)",
+)
+def list_topology_shares_endpoint(
+    user: User = Depends(require_role("editor")),
+    db: Session = Depends(get_db),
+):
+    return {"shares": list_topology_shares(db=db)}
+
+
+@api_router.post(
+    "/ai-agent/network-schema/shares",
+    tags=["AI Agent Read-Only & Auto-Documenter (Ollama + MCP)"],
+    summary="Crear enlace compartido solo-lectura con contraseña y caducidad opcionales (rol editor+)",
+)
+def create_topology_share_endpoint(
+    payload: TopologyShareCreateInput,
+    user: User = Depends(require_role("editor")),
+    db: Session = Depends(get_db),
+):
+    return {
+        "share": create_topology_share(
+            db=db,
+            title=payload.title,
+            scope_type=payload.scope_type,
+            scope_target_id=payload.scope_target_id,
+            view_mode=payload.view_mode,
+            layout_mode=payload.layout_mode,
+            edge_coloring=payload.edge_coloring,
+            snapshot_id=payload.snapshot_id,
+            password=payload.password,
+            expires_in_hours=payload.expires_in_hours,
+            created_by=user.username or "editor",
+        )
+    }
+
+
+@api_router.delete(
+    "/ai-agent/network-schema/shares/{share_id}",
+    tags=["AI Agent Read-Only & Auto-Documenter (Ollama + MCP)"],
+    summary="Revocar un enlace compartido solo-lectura (rol editor+)",
+)
+def revoke_topology_share_endpoint(
+    share_id: int,
+    user: User = Depends(require_role("editor")),
+    db: Session = Depends(get_db),
+):
+    return revoke_topology_share(db=db, share_id=share_id)
+
+
+@public_router.get(
+    "/public/topology-shares/{token}",
+    tags=["AI Agent Read-Only & Auto-Documenter (Ollama + MCP)"],
+    summary="Acceso público solo-lectura a topología compartida (sin JWT; solicita contraseña si está protegida)",
+)
+def get_public_topology_share_endpoint(
+    token: str,
+    db: Session = Depends(get_db),
+):
+    return get_public_topology_share(db=db, token=token)
+
+
+@public_router.post(
+    "/public/topology-shares/{token}/access",
+    tags=["AI Agent Read-Only & Auto-Documenter (Ollama + MCP)"],
+    summary="Desbloquear un enlace público compartido protegido por contraseña",
+)
+def access_public_topology_share_endpoint(
+    token: str,
+    payload: TopologyShareAccessInput,
+    db: Session = Depends(get_db),
+):
+    return get_public_topology_share(
+        db=db,
+        token=token,
+        password=payload.password,
+        require_access_check=True,
+    )
 
 
 @api_router.post(
@@ -558,17 +859,28 @@ def mcp_readonly_passive_discovery_endpoint(db: Session = Depends(get_db)):
 @ai_readonly_router.get(
     "/ai-readonly/network-schema",
     tags=["AI Agent Read-Only & Auto-Documenter (Ollama + MCP)"],
-    summary="MCP Solo-Lectura: Obtener el esquema visual de red en 5 capas (zonas, nodos, enlaces y FinOps)",
+    summary="MCP Solo-Lectura: Obtener el esquema visual de red en 4 perspectivas / 5 capas",
 )
 def mcp_readonly_network_schema_endpoint(
     scope_type: str = Query(default="global_cpd"),
     scope_target_id: Optional[int] = Query(default=None),
+    view_mode: str = Query(default="overview"),
+    layout_mode: str = Query(default="hierarchical"),
+    collapse_endpoints: bool = Query(default=True),
+    expanded_groups: str = Query(default=""),
+    spacing: float = Query(default=150.0),
     db: Session = Depends(get_db),
 ):
+    expanded_set = {x.strip() for x in (expanded_groups or "").split(",") if x.strip()}
     return build_analyzed_network_schema(
         db=db,
         scope_type=scope_type,
         scope_target_id=scope_target_id,
+        layout_mode=layout_mode,
+        collapse_endpoints=collapse_endpoints,
+        expanded_groups=expanded_set,
+        spacing=spacing,
+        view_mode=view_mode,
     )
 
 

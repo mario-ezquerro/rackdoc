@@ -486,3 +486,570 @@ def test_phase3_analyzed_network_schema_and_publish_to_tech_stack(
     assert pub_data["stack_code"].startswith("STACK-AI-")
 
 
+def test_phase3_topology_v3_layouts_and_collapse(
+    client: TestClient,
+    viewer_headers: Dict[str, str],
+):
+    for mode in ("hierarchical", "grouped", "force"):
+        resp = client.get(
+            f"/api/v1/ai-agent/network-schema?scope_type=global_cpd&layout_mode={mode}&collapse_endpoints=true&spacing=160",
+            headers=viewer_headers,
+        )
+        assert resp.status_code == 200, resp.text
+        data = resp.json()
+        assert data["layout_mode"] == mode
+        assert data["canvas_width"] >= 1400
+        assert "overrides_summary" in data
+        assert all("device_kind" in n for n in data["nodes"])
+
+
+def test_phase3_topology_overrides_crud_and_ai_infer(
+    client: TestClient,
+    editor_headers: Dict[str, str],
+    viewer_headers: Dict[str, str],
+    monkeypatch,
+):
+    from app.services import ai_network_schema_service
+
+    # Garantizar 2 nodos de activos distintos para pruebas de override y enlace manual
+    for code, name, aclass, ip in [
+        ("TOP-OV-FW", "Laptop Pro Gerencia", "cluster_vip", "10.99.10.20"),
+        ("TOP-OV-SRV", "App Server Overrides", "virtual_machine", "10.99.10.30"),
+    ]:
+        client.post(
+            "/api/v1/cmdb/assets",
+            headers=editor_headers,
+            json={
+                "code": code,
+                "name": name,
+                "hostname": code.lower(),
+                "asset_class": aclass,
+                "environment": "production",
+                "criticality": "high",
+                "ip_addresses": [
+                    {
+                        "ip_address": ip,
+                        "subnet_mask": "255.255.255.0",
+                        "ip_role": "mgmt_heartbeat",
+                        "interface_name": "eth0",
+                    }
+                ],
+            },
+        )
+
+    schema = client.get(
+        "/api/v1/ai-agent/network-schema?scope_type=global_cpd&collapse_endpoints=false",
+        headers=viewer_headers,
+    ).json()
+    fw_node = next(n for n in schema["nodes"] if n["code"] == "TOP-OV-FW")
+    srv_node = next(n for n in schema["nodes"] if n["code"] == "TOP-OV-SRV")
+    fw_id, srv_id = fw_node["id"], srv_node["id"]
+
+    # 1. RBAC: viewer bloqueado en endpoints de escritura
+    assert (
+        client.put(
+            "/api/v1/ai-agent/network-schema/positions",
+            headers=viewer_headers,
+            json={
+                "scope_type": "global_cpd",
+                "positions": [{"node_id": fw_id, "x": 310.0, "y": 420.0}],
+            },
+        ).status_code
+        == 403
+    )
+
+    # 2. Guardar posición manual + rearrange con preserve_manual=True/False
+    pos_resp = client.put(
+        "/api/v1/ai-agent/network-schema/positions",
+        headers=editor_headers,
+        json={
+            "scope_type": "global_cpd",
+            "positions": [{"node_id": fw_id, "x": 312.5, "y": 444.0}],
+        },
+    )
+    assert pos_resp.status_code == 200, pos_resp.text
+    assert pos_resp.json()["saved"] == 1
+
+    r_keep = client.post(
+        "/api/v1/ai-agent/network-schema/rearrange",
+        headers=editor_headers,
+        json={"scope_type": "global_cpd", "preserve_manual": True},
+    )
+    assert r_keep.status_code == 200, r_keep.text
+    kept_fw = next(n for n in r_keep.json()["nodes"] if n["id"] == fw_id)
+    assert kept_fw["manually_positioned"] is True
+    assert kept_fw["x"] == 312.5
+
+    r_reset = client.post(
+        "/api/v1/ai-agent/network-schema/rearrange",
+        headers=editor_headers,
+        json={"scope_type": "global_cpd", "preserve_manual": False},
+    )
+    assert r_reset.status_code == 200, r_reset.text
+    reset_fw = next(n for n in r_reset.json()["nodes"] if n["id"] == fw_id)
+    assert reset_fw["manually_positioned"] is False
+
+    # 3. Override de metadatos de nodo (node_override + reset)
+    no_resp = client.put(
+        "/api/v1/ai-agent/network-schema/node-override",
+        headers=editor_headers,
+        json={
+            "node_id": fw_id,
+            "layer_key": "endpoints_and_iot",
+            "device_kind": "laptop",
+        },
+    )
+    assert no_resp.status_code == 200, no_resp.text
+    after_no = client.get(
+        "/api/v1/ai-agent/network-schema?scope_type=global_cpd&collapse_endpoints=false",
+        headers=viewer_headers,
+    ).json()
+    fw_after = next(n for n in after_no["nodes"] if n["id"] == fw_id)
+    assert fw_after["layer_key"] == "endpoints_and_iot"
+    assert fw_after["device_kind"] == "laptop"
+
+    assert (
+        client.put(
+            "/api/v1/ai-agent/network-schema/node-override",
+            headers=editor_headers,
+            json={"node_id": fw_id, "reset": True},
+        ).status_code
+        == 200
+    )
+
+    # 4. Link override: add -> suppress -> restore
+    add_l = client.post(
+        "/api/v1/ai-agent/network-schema/link-override",
+        headers=editor_headers,
+        json={
+            "source_id": fw_id,
+            "target_id": srv_id,
+            "action": "add",
+            "label": "Admin HTTPS",
+            "style": "thick",
+        },
+    )
+    assert add_l.status_code == 200, add_l.text
+    with_manual = client.get(
+        "/api/v1/ai-agent/network-schema?scope_type=global_cpd&collapse_endpoints=false",
+        headers=viewer_headers,
+    ).json()
+    assert any(
+        e["edge_kind"] == "manual_override" and {e["source_id"], e["target_id"]} == {fw_id, srv_id}
+        for e in with_manual["edges"]
+    )
+
+    sup_l = client.post(
+        "/api/v1/ai-agent/network-schema/link-override",
+        headers=editor_headers,
+        json={"source_id": fw_id, "target_id": srv_id, "action": "suppress"},
+    )
+    assert sup_l.status_code == 200, sup_l.text
+    after_sup = client.get(
+        "/api/v1/ai-agent/network-schema?scope_type=global_cpd&collapse_endpoints=false",
+        headers=viewer_headers,
+    ).json()
+    assert not any(
+        {e["source_id"], e["target_id"]} == {fw_id, srv_id}
+        for e in after_sup["edges"]
+    )
+
+    # 5a. AI Infer fallback determinista cuando LLM no está disponible
+    async def _raise_llm(*_args, **_kwargs):
+        raise RuntimeError("Ollama offline")
+
+    monkeypatch.setattr(ai_network_schema_service, "invoke_llm_async", _raise_llm)
+    det_resp = client.post(
+        "/api/v1/ai-agent/network-schema/ai-infer",
+        headers=editor_headers,
+        json={"scope_type": "global_cpd", "apply_directly": False},
+    )
+    assert det_resp.status_code == 200, det_resp.text
+    det_data = det_resp.json()
+    assert det_data["mode"] == "deterministic"
+    # TOP-OV-FW ("MacBook Pro Gerencia" clasificado como firewall sin IP gateway) debe proponerse como laptop
+    assert any(s["node_id"] == fw_id and s["device_kind"] == "laptop" for s in det_data["node_suggestions"])
+    # El par suprimido NO debe reaparecer
+    assert not any(
+        {l["source_id"], l["target_id"]} == {fw_id, srv_id}
+        for l in det_data["link_suggestions"]
+    )
+
+    # Restaurar enlace suprimido y probar AI Infer con respuesta LLM mockeada + apply_directly
+    assert (
+        client.post(
+            "/api/v1/ai-agent/network-schema/link-override",
+            headers=editor_headers,
+            json={"source_id": fw_id, "target_id": srv_id, "action": "restore"},
+        ).status_code
+        == 200
+    )
+    # Volver a suprimir para verificar que también filtra sugerencias del LLM
+    client.post(
+        "/api/v1/ai-agent/network-schema/link-override",
+        headers=editor_headers,
+        json={"source_id": fw_id, "target_id": srv_id, "action": "suppress"},
+    )
+
+    async def _mock_llm(*_args, **_kwargs):
+        import json as _json
+
+        return (
+            _json.dumps(
+                {
+                    "node_suggestions": [
+                        {
+                            "node_id": fw_id,
+                            "layer_key": "endpoints_and_iot",
+                            "device_kind": "laptop",
+                            "reason": "Portátil detectado por nombre",
+                        }
+                    ],
+                    "link_suggestions": [
+                        {
+                            "source_id": fw_id,
+                            "target_id": srv_id,
+                            "label": "Reintento prohibido",
+                            "style": "thin",
+                            "reason": "Debe ser bloqueado por link_suppress",
+                        }
+                    ],
+                }
+            ),
+            "mock",
+            "mock-model",
+        )
+
+    monkeypatch.setattr(ai_network_schema_service, "invoke_llm_async", _mock_llm)
+    llm_resp = client.post(
+        "/api/v1/ai-agent/network-schema/ai-infer",
+        headers=editor_headers,
+        json={"scope_type": "global_cpd", "apply_directly": True},
+    )
+    assert llm_resp.status_code == 200, llm_resp.text
+    llm_data = llm_resp.json()
+    assert llm_data["mode"] == "llm:mock"
+    assert llm_data["applied"] >= 1
+    assert not any(
+        {l["source_id"], l["target_id"]} == {fw_id, srv_id}
+        for l in llm_data["link_suggestions"]
+    )
+    # Limpiar override del test
+    client.put(
+        "/api/v1/ai-agent/network-schema/node-override",
+        headers=editor_headers,
+        json={"node_id": fw_id, "reset": True},
+    )
+    client.post(
+        "/api/v1/ai-agent/network-schema/link-override",
+        headers=editor_headers,
+        json={"source_id": fw_id, "target_id": srv_id, "action": "restore"},
+    )
+
+
+def test_phase3_extended_snmp_arp_fdb_and_tcp_listen(
+    client: TestClient,
+    editor_headers: Dict[str, str],
+):
+    import socket
+    import threading
+    from app.services.monitor import _encode_ber_length, _encode_oid
+    from app.services.passive_discovery_service import _read_ber_tlv, decode_ber_oid
+
+    # 1. Crear activo conectado en puerto de acceso y otro en puerto trunk con MAC conocida
+    ep_resp = client.post(
+        "/api/v1/cmdb/assets",
+        headers=editor_headers,
+        json={
+            "code": "EP-FDB-ACCESS-01",
+            "name": "Impresora Planta FDB",
+            "hostname": "ep-fdb-access-01",
+            "asset_class": "printer_iot",
+            "environment": "production",
+            "criticality": "low",
+            "ip_addresses": [
+                {
+                    "ip_address": "10.88.10.55",
+                    "subnet_mask": "255.255.255.0",
+                    "mac_address": "AA:BB:CC:DD:EE:01",
+                    "ip_role": "service",
+                    "interface_name": "eth0",
+                }
+            ],
+        },
+    )
+    assert ep_resp.status_code == 200, ep_resp.text
+
+    trunk_ep_resp = client.post(
+        "/api/v1/cmdb/assets",
+        headers=editor_headers,
+        json={
+            "code": "EP-FDB-TRUNK-01",
+            "name": "Host detrás de Trunk FDB",
+            "hostname": "ep-fdb-trunk-01",
+            "asset_class": "virtual_machine",
+            "environment": "production",
+            "criticality": "low",
+            "ip_addresses": [
+                {
+                    "ip_address": "10.88.10.66",
+                    "subnet_mask": "255.255.255.0",
+                    "mac_address": "AA:BB:CC:DD:EF:01",
+                    "ip_role": "service",
+                    "interface_name": "eth0",
+                }
+            ],
+        },
+    )
+    assert trunk_ep_resp.status_code == 200, trunk_ep_resp.text
+
+    mib_entries = [
+        # System + IF-MIB (ifIndex 2 acceso, ifIndex 3 trunk)
+        ("1.3.6.1.2.1.1.1.0", b"\x04\x14Cisco IOS Switch FDB"),
+        ("1.3.6.1.2.1.1.5.0", b"\x04\x0dsw-core-ro-01"),
+        ("1.3.6.1.2.1.2.2.1.2.2", b"\x04\x12GigabitEthernet1/0/2"),
+        ("1.3.6.1.2.1.2.2.1.2.3", b"\x04\x12GigabitEthernet1/0/3"),
+        ("1.3.6.1.2.1.2.2.1.7.2", b"\x02\x01\x01"),
+        ("1.3.6.1.2.1.2.2.1.7.3", b"\x02\x01\x01"),
+        ("1.3.6.1.2.1.2.2.1.8.2", b"\x02\x01\x01"),
+        ("1.3.6.1.2.1.2.2.1.8.3", b"\x02\x01\x01"),
+        # IP-MIB ARP (`ipNetToMediaPhysAddress`) -> 10.88.10.55 = AA:BB:CC:DD:EE:01
+        ("1.3.6.1.2.1.4.22.1.2.2.10.88.10.55", b"\x04\x06\xaa\xbb\xcc\xdd\xee\x01"),
+        # TCP-MIB LISTEN (state == 2) en puerto :8080
+        ("1.3.6.1.2.1.6.13.1.1.0.0.0.0.8080.0.0.0.0.0", b"\x02\x01\x02"),
+        # BRIDGE-MIB (`dot1dBasePortIfIndex` + `dot1dTpFdbPort`)
+        ("1.3.6.1.2.1.17.1.4.1.2.2", b"\x02\x01\x02"),
+        ("1.3.6.1.2.1.17.1.4.1.2.3", b"\x02\x01\x03"),
+        # Puerto 2 (acceso: 1 MAC = 170.187.204.221.238.1 -> AA:BB:CC:DD:EE:01)
+        ("1.3.6.1.2.1.17.4.3.1.2.170.187.204.221.238.1", b"\x02\x01\x02"),
+        # Puerto 3 (trunk: 5 MACs > 4 -> no debe crear dependencia directa)
+        ("1.3.6.1.2.1.17.4.3.1.2.170.187.204.221.239.1", b"\x02\x01\x03"),
+        ("1.3.6.1.2.1.17.4.3.1.2.170.187.204.221.239.2", b"\x02\x01\x03"),
+        ("1.3.6.1.2.1.17.4.3.1.2.170.187.204.221.239.3", b"\x02\x01\x03"),
+        ("1.3.6.1.2.1.17.4.3.1.2.170.187.204.221.239.4", b"\x02\x01\x03"),
+        ("1.3.6.1.2.1.17.4.3.1.2.170.187.204.221.239.5", b"\x02\x01\x03"),
+        # IF-MIB ifName / ifHighSpeed
+        ("1.3.6.1.2.1.31.1.1.1.1.2", b"\x04\x07Gi1/0/2"),
+        ("1.3.6.1.2.1.31.1.1.1.1.3", b"\x04\x07Gi1/0/3"),
+        ("1.3.6.1.2.1.31.1.1.1.15.2", b"\x02\x02\x03\xe8"),
+        ("1.3.6.1.2.1.31.1.1.1.15.3", b"\x02\x02\x27\x10"),
+    ]
+    sorted_mib = sorted(mib_entries, key=lambda item: tuple(int(x) for x in item[0].split(".")))
+
+    udp_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    udp_sock.bind(("127.0.0.1", 0))
+    mock_port = udp_sock.getsockname()[1]
+    udp_sock.settimeout(0.3)
+    stop_flag = threading.Event()
+
+    def _responder():
+        while not stop_flag.is_set():
+            try:
+                data, addr = udp_sock.recvfrom(4096)
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            _, seq_body, _ = _read_ber_tlv(data, 0)
+            _, ver_raw, off = _read_ber_tlv(seq_body, 0)
+            _, comm_raw, off = _read_ber_tlv(seq_body, off)
+            _, pdu_body, _ = _read_ber_tlv(seq_body, off)
+            _, req_id_raw, p_off = _read_ber_tlv(pdu_body, 0)
+            _, _, p_off = _read_ber_tlv(pdu_body, p_off)
+            _, _, p_off = _read_ber_tlv(pdu_body, p_off)
+            _, vbl_body, _ = _read_ber_tlv(pdu_body, p_off)
+            _, vb_body, _ = _read_ber_tlv(vbl_body, 0)
+            _, oid_raw, _ = _read_ber_tlv(vb_body, 0)
+            req_oid_tuple = tuple(int(x) for x in decode_ber_oid(oid_raw).split("."))
+            nxt = next(
+                ((o, v) for o, v in sorted_mib if tuple(int(x) for x in o.split(".")) > req_oid_tuple),
+                None,
+            )
+            if nxt is None:
+                resp_oid_tlv = _encode_oid(decode_ber_oid(oid_raw))
+                resp_val_tlv = b"\x82\x00"
+            else:
+                resp_oid_tlv = _encode_oid(nxt[0])
+                resp_val_tlv = nxt[1]
+            vb_out = b"\x30" + _encode_ber_length(len(resp_oid_tlv) + len(resp_val_tlv)) + resp_oid_tlv + resp_val_tlv
+            vbl_out = b"\x30" + _encode_ber_length(len(vb_out)) + vb_out
+            pdu_out_body = b"\x02" + _encode_ber_length(len(req_id_raw)) + req_id_raw + b"\x02\x01\x00\x02\x01\x00" + vbl_out
+            pdu_out = b"\xa2" + _encode_ber_length(len(pdu_out_body)) + pdu_out_body
+            msg_out_body = b"\x02" + _encode_ber_length(len(ver_raw)) + ver_raw + b"\x04" + _encode_ber_length(len(comm_raw)) + comm_raw + pdu_out
+            udp_sock.sendto(b"\x30" + _encode_ber_length(len(msg_out_body)) + msg_out_body, addr)
+
+    t = threading.Thread(target=_responder, daemon=True)
+    t.start()
+    try:
+        resp = client.post(
+            "/api/v1/ai-agent/passive-discovery/snmp-walk",
+            headers=editor_headers,
+            json={
+                "target_host": "127.0.0.1",
+                "port": mock_port,
+                "community": "public",
+                "version": "v2c",
+                "timeout_sec": 1.5,
+            },
+        )
+        assert resp.status_code == 200, resp.text
+        snap = resp.json()["snapshot"]
+        arp_fdb = snap["snmp_arp_fdb"]
+        assert any(a["ip"] == "10.88.10.55" and a["mac"] == "AA:BB:CC:DD:EE:01" for a in arp_fdb["arp_entries"])
+        assert any(f["mac"] == "AA:BB:CC:DD:EE:01" and f["asset_code"] == "EP-FDB-ACCESS-01" for f in arp_fdb["fdb_entries"])
+        assert 8080 in arp_fdb["tcp_listening_ports"]
+
+        deps = snap["inferred_dependencies"]
+        assert any(d["link_type"] == "fdb_access_port" and d["target_code"] == "EP-FDB-ACCESS-01" for d in deps)
+        assert not any(d["link_type"] == "fdb_access_port" and d["target_code"] == "EP-FDB-TRUNK-01" for d in deps)
+    finally:
+        stop_flag.set()
+        udp_sock.close()
+
+
+def test_phase4_perspectives_snapshots_drift_and_public_shares(
+    client: TestClient,
+    editor_headers: Dict[str, str],
+    viewer_headers: Dict[str, str],
+):
+    # 1. Probar todas las perspectivas v4 en /ai-agent/network-schema
+    for vm in ("overview", "l2_physical", "l3_logical", "workloads", "applications"):
+        r = client.get(
+            f"/api/v1/ai-agent/network-schema?scope_type=global_cpd&view_mode={vm}",
+            headers=viewer_headers,
+        )
+        assert r.status_code == 200, r.text
+        assert r.json()["view_mode"] == vm
+
+    # 2. Snapshots RBAC y creación
+    assert (
+        client.post(
+            "/api/v1/ai-agent/network-schema/snapshots",
+            headers=viewer_headers,
+            json={"name": "Viewer Fail", "scope_type": "global_cpd"},
+        ).status_code
+        == 403
+    )
+
+    snap_resp = client.post(
+        "/api/v1/ai-agent/network-schema/snapshots",
+        headers=editor_headers,
+        json={"name": "Linea Base Drift", "scope_type": "global_cpd", "view_mode": "overview"},
+    )
+    assert snap_resp.status_code == 200, snap_resp.text
+    snap_id = snap_resp.json()["snapshot"]["id"]
+
+    # Añadir un activo nuevo después del snapshot para comprobar detección de Drift
+    client.post(
+        "/api/v1/cmdb/assets",
+        headers=editor_headers,
+        json={
+            "code": "DRIFT-NEW-APP-01",
+            "name": "App Nueva Drift",
+            "hostname": "drift-new-app-01",
+            "asset_class": "virtual_machine",
+            "environment": "production",
+            "criticality": "medium",
+            "ip_addresses": [
+                {
+                    "ip_address": "10.210.1.77",
+                    "subnet_mask": "255.255.255.0",
+                    "ip_role": "service",
+                    "interface_name": "eth0",
+                }
+            ],
+        },
+    )
+
+    diff_resp = client.get(
+        f"/api/v1/ai-agent/network-schema/snapshots/{snap_id}/diff",
+        headers=viewer_headers,
+    )
+    assert diff_resp.status_code == 200, diff_resp.text
+    diff_data = diff_resp.json()
+    assert diff_data["summary"]["has_drift"] is True
+    assert diff_data["summary"]["added_nodes"] >= 1
+    assert any(n["code"] == "DRIFT-NEW-APP-01" for n in diff_data["added_nodes"])
+    assert "Digest de Drift Topológico" in diff_data["markdown_digest"]
+
+    # 3. Compartición Read-Only pública (con y sin contraseña) + revocación
+    share_open = client.post(
+        "/api/v1/ai-agent/network-schema/shares",
+        headers=editor_headers,
+        json={
+            "title": "Auditoría Externa Abierta",
+            "scope_type": "global_cpd",
+            "view_mode": "l3_logical",
+            "snapshot_id": snap_id,
+            "expires_in_hours": 24,
+        },
+    )
+    assert share_open.status_code == 200, share_open.text
+    sh_open = share_open.json()["share"]
+    assert "password_hash" not in sh_open
+    token_open = sh_open["token"]
+
+    # Sin JWT: debe devolver el esquema directamente
+    pub_get = client.get(f"/api/v1/public/topology-shares/{token_open}")
+    assert pub_get.status_code == 200, pub_get.text
+    pub_body = pub_get.json()
+    assert pub_body["requires_password"] is False
+    assert pub_body["schema"]["view_mode"] in ("l3_logical", "overview")
+
+    # Con contraseña
+    share_pw = client.post(
+        "/api/v1/ai-agent/network-schema/shares",
+        headers=editor_headers,
+        json={
+            "title": "Mapa Privado Auditor",
+            "scope_type": "global_cpd",
+            "view_mode": "overview",
+            "password": "secreto-auditor-2026",
+            "expires_in_hours": 24,
+        },
+    )
+    assert share_pw.status_code == 200, share_pw.text
+    sh_pw = share_pw.json()["share"]
+    assert sh_pw["has_password"] is True
+    assert "password_hash" not in sh_pw
+    token_pw = sh_pw["token"]
+
+    locked_get = client.get(f"/api/v1/public/topology-shares/{token_pw}")
+    assert locked_get.status_code == 200
+    assert locked_get.json()["requires_password"] is True
+    assert locked_get.json()["schema"] is None
+
+    bad_pw = client.post(
+        f"/api/v1/public/topology-shares/{token_pw}/access",
+        json={"password": "wrong"},
+    )
+    assert bad_pw.status_code == 401
+
+    good_pw = client.post(
+        f"/api/v1/public/topology-shares/{token_pw}/access",
+        json={"password": "secreto-auditor-2026"},
+    )
+    assert good_pw.status_code == 200, good_pw.text
+    assert good_pw.json()["requires_password"] is False
+    assert good_pw.json()["schema"]["canvas_width"] >= 1400
+
+    # Revocar enlace -> deja de estar accesible (404)
+    assert (
+        client.delete(
+            f"/api/v1/ai-agent/network-schema/shares/{sh_open['id']}",
+            headers=editor_headers,
+        ).status_code
+        == 200
+    )
+    assert client.get(f"/api/v1/public/topology-shares/{token_open}").status_code == 404
+    assert (
+        client.delete(
+            f"/api/v1/ai-agent/network-schema/snapshots/{snap_id}",
+            headers=editor_headers,
+        ).status_code
+        == 200
+    )
+
+
+
+
